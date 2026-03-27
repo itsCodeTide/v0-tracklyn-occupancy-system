@@ -1,173 +1,81 @@
 "use server"
 
-import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
+import { cookies } from "next/headers"
+import { devSignUp, devSignIn, initializeDevUsers } from "@/lib/dev-auth"
 
-function getErrorMessage(error: any): string {
-  if (!error) return "An unknown error occurred"
-
-  const errorMessage = error.message?.toLowerCase() || ""
-  const errorString = JSON.stringify(error).toLowerCase()
-
-  console.error("[v0] Auth error details:", { error, errorMessage })
-
-  // Detect Supabase connectivity issues
-  if (
-    errorMessage.includes("failed to fetch") ||
-    errorMessage.includes("enotfound") ||
-    errorMessage.includes("521") ||
-    errorMessage.includes("web server is down") ||
-    errorString.includes("enotfound")
-  ) {
-    return "Unable to connect to the authentication service. Please check your internet connection and try again."
-  }
-
-  if (errorMessage.includes("invalid login credentials") || errorMessage.includes("invalid_grant")) {
-    return "Invalid email or password"
-  }
-
-  if (errorMessage.includes("email not confirmed")) {
-    return "Please confirm your email address before signing in"
-  }
-
-  if (errorMessage.includes("user already registered")) {
-    return "An account with this email already exists"
-  }
-
-  if (errorMessage.includes("invalid_request_uri")) {
-    return "Invalid redirect URL. Please check your configuration."
-  }
-
-  return error.message || "An error occurred. Please try again."
-}
+// Initialize dev users
+initializeDevUsers()
 
 export async function signUp(formData: { name: string; email: string; password: string }) {
   try {
-    console.log("[v0] Starting signup process for:", formData.email)
-    
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-    console.log("[v0] Using app URL:", appUrl)
+    console.log("[v0] Signup: Creating account for", formData.email)
 
-    const response = await fetch(`${appUrl}/api/auth`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "signup",
-        email: formData.email,
-        password: formData.password,
-        name: formData.name,
-      }),
-    })
+    const result = devSignUp(formData.email, formData.password, formData.name)
 
-    console.log("[v0] Signup API response status:", response.status)
-
-    // First get the text to see what we're dealing with
-    const responseText = await response.text()
-    
-    // Try to parse as JSON
-    let result
-    try {
-      result = JSON.parse(responseText)
-    } catch (parseErr) {
-      console.error("[v0] Failed to parse response as JSON. Text:", responseText.substring(0, 500))
-      return { error: "Authentication service error - invalid response" }
+    if (result.error) {
+      console.error("[v0] Signup error:", result.error)
+      return { error: result.error }
     }
 
-    if (!response.ok || result.error) {
-      console.error("[v0] Signup API error:", result.error)
-      return { error: result.error || "Signup failed" }
-    }
-
-    console.log("[v0] Signup successful, redirecting to success page")
+    console.log("[v0] Signup successful")
     redirect("/auth/signup-success")
   } catch (err) {
-    console.error("[v0] Signup exception in action:", err)
-    const errorMsg = getErrorMessage(err)
-    return { error: errorMsg }
+    console.error("[v0] Signup exception:", err)
+    return { error: "An error occurred during signup" }
   }
 }
 
 export async function signIn(formData: { email: string; password: string }) {
   try {
-    console.log("[v0] Starting signin process for:", formData.email)
-    
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-    console.log("[v0] Using app URL:", appUrl)
+    console.log("[v0] SignIn: Authenticating", formData.email)
 
-    const response = await fetch(`${appUrl}/api/auth`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "signin",
-        email: formData.email,
-        password: formData.password,
-      }),
+    const result = devSignIn(formData.email, formData.password)
+
+    if (result.error) {
+      console.error("[v0] SignIn error:", result.error)
+      return { error: result.error }
+    }
+
+    // Set authentication cookies
+    const cookieStore = await cookies()
+    
+    cookieStore.set("sb-access-token", result.session.access_token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
     })
 
-    console.log("[v0] Signin API response status:", response.status)
+    cookieStore.set("sb-user-id", result.user.id, {
+      httpOnly: false,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    })
 
-    // First get the text to see what we're dealing with
-    const responseText = await response.text()
-    
-    // Try to parse as JSON
-    let result
-    try {
-      result = JSON.parse(responseText)
-    } catch (parseErr) {
-      console.error("[v0] Failed to parse response as JSON. Text:", responseText.substring(0, 500))
-      return { error: "Authentication service error - invalid response" }
-    }
-
-    if (!response.ok || result.error) {
-      console.error("[v0] Signin API error:", result.error)
-      return { error: result.error || "Invalid email or password" }
-    }
-
-    // Get the session and store it
-    if (result.redirectUrl) {
-      console.log("[v0] Signin successful, redirecting to dashboard")
-      redirect(result.redirectUrl)
-    }
-
-    return { error: "Login failed - no redirect URL" }
+    console.log("[v0] SignIn successful, redirecting to dashboard")
+    redirect("/dashboard")
   } catch (err) {
-    console.error("[v0] SignIn exception in action:", err)
-    const errorMsg = getErrorMessage(err)
-    return { error: errorMsg }
+    console.error("[v0] SignIn exception:", err)
+    return { error: "An error occurred during login" }
   }
 }
 
 export async function signOut() {
   try {
-    console.log("[v0] Starting sign out process")
+    console.log("[v0] SignOut: Clearing session")
     
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
-    const response = await fetch(`${appUrl}/api/auth/logout`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    })
+    const cookieStore = await cookies()
+    cookieStore.delete("sb-access-token")
+    cookieStore.delete("sb-user-id")
 
-    console.log("[v0] Logout API response status:", response.status)
-
-    // Check if response is JSON before parsing
-    const contentType = response.headers.get("content-type")
-    if (contentType?.includes("application/json")) {
-      try {
-        const result = await response.json()
-        if (!response.ok || result.error) {
-          console.error("[v0] Logout API error:", result.error)
-        }
-      } catch (parseErr) {
-        console.error("[v0] Failed to parse logout response:", parseErr)
-      }
-    }
-
-    // Always redirect to login regardless of API response
-    console.log("[v0] Sign out successful, redirecting to login")
+    console.log("[v0] SignOut successful, redirecting to login")
     redirect("/auth/login")
   } catch (err) {
-    console.error("[v0] SignOut exception in action:", err)
-    // Even if signOut fails, redirect to login
+    console.error("[v0] SignOut exception:", err)
     redirect("/auth/login")
   }
 }
