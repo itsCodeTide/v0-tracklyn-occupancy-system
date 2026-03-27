@@ -21,7 +21,18 @@ function getSupabaseClient() {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    // Parse request body safely
+    let body
+    try {
+      body = await request.json()
+    } catch (parseErr) {
+      console.error("[v0] Failed to parse request body:", parseErr)
+      return NextResponse.json(
+        { error: "Invalid request format" },
+        { status: 400 }
+      )
+    }
+
     const { action, email, password, name } = body
 
     console.log("[v0] Auth API called with action:", action, "email:", email)
@@ -142,22 +153,29 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 })
   } catch (error) {
-    console.error("[v0] Auth API error:", error)
+    console.error("[v0] Auth API catch-all error:", error)
     
     const errMsg = error instanceof Error ? error.message : "Internal server error"
     
-    // Handle network errors specifically
-    if (errMsg.includes("ENOTFOUND") || errMsg.includes("fetch failed")) {
-      console.error("[v0] Network error detected")
+    // Always return JSON in error responses
+    try {
+      // Handle network errors specifically
+      if (errMsg.includes("ENOTFOUND") || errMsg.includes("fetch failed")) {
+        console.error("[v0] Network error detected")
+        return NextResponse.json(
+          { error: "Network error: Unable to connect to authentication service" },
+          { status: 503 }
+        )
+      }
+      
       return NextResponse.json(
-        { error: "Network error: Unable to connect to authentication service" },
-        { status: 503 }
+        { error: errMsg },
+        { status: 500 }
       )
+    } catch (responseErr) {
+      console.error("[v0] Failed to create JSON response:", responseErr)
+      // Return plain text as last resort
+      return new NextResponse("Internal server error", { status: 500 })
     }
-    
-    return NextResponse.json(
-      { error: errMsg },
-      { status: 500 }
-    )
   }
 }

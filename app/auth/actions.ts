@@ -61,15 +61,17 @@ export async function signUp(formData: { name: string; email: string; password: 
 
     console.log("[v0] Signup API response status:", response.status)
 
-    // Check if response is JSON
-    const contentType = response.headers.get("content-type")
-    if (!contentType?.includes("application/json")) {
-      const text = await response.text()
-      console.error("[v0] Non-JSON response:", text.substring(0, 200))
-      return { error: "Server error - invalid response format" }
+    // First get the text to see what we're dealing with
+    const responseText = await response.text()
+    
+    // Try to parse as JSON
+    let result
+    try {
+      result = JSON.parse(responseText)
+    } catch (parseErr) {
+      console.error("[v0] Failed to parse response as JSON. Text:", responseText.substring(0, 500))
+      return { error: "Authentication service error - invalid response" }
     }
-
-    const result = await response.json()
 
     if (!response.ok || result.error) {
       console.error("[v0] Signup API error:", result.error)
@@ -104,15 +106,17 @@ export async function signIn(formData: { email: string; password: string }) {
 
     console.log("[v0] Signin API response status:", response.status)
 
-    // Check if response is JSON
-    const contentType = response.headers.get("content-type")
-    if (!contentType?.includes("application/json")) {
-      const text = await response.text()
-      console.error("[v0] Non-JSON response:", text.substring(0, 200))
-      return { error: "Server error - invalid response format" }
+    // First get the text to see what we're dealing with
+    const responseText = await response.text()
+    
+    // Try to parse as JSON
+    let result
+    try {
+      result = JSON.parse(responseText)
+    } catch (parseErr) {
+      console.error("[v0] Failed to parse response as JSON. Text:", responseText.substring(0, 500))
+      return { error: "Authentication service error - invalid response" }
     }
-
-    const result = await response.json()
 
     if (!response.ok || result.error) {
       console.error("[v0] Signin API error:", result.error)
