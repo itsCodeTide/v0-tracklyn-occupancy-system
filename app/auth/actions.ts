@@ -45,7 +45,10 @@ export async function signUp(formData: { name: string; email: string; password: 
   try {
     console.log("[v0] Starting signup process for:", formData.email)
     
-    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth`, {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    console.log("[v0] Using app URL:", appUrl)
+
+    const response = await fetch(`${appUrl}/api/auth`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -55,6 +58,16 @@ export async function signUp(formData: { name: string; email: string; password: 
         name: formData.name,
       }),
     })
+
+    console.log("[v0] Signup API response status:", response.status)
+
+    // Check if response is JSON
+    const contentType = response.headers.get("content-type")
+    if (!contentType?.includes("application/json")) {
+      const text = await response.text()
+      console.error("[v0] Non-JSON response:", text.substring(0, 200))
+      return { error: "Server error - invalid response format" }
+    }
 
     const result = await response.json()
 
@@ -76,7 +89,10 @@ export async function signIn(formData: { email: string; password: string }) {
   try {
     console.log("[v0] Starting signin process for:", formData.email)
     
-    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth`, {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    console.log("[v0] Using app URL:", appUrl)
+
+    const response = await fetch(`${appUrl}/api/auth`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -85,6 +101,16 @@ export async function signIn(formData: { email: string; password: string }) {
         password: formData.password,
       }),
     })
+
+    console.log("[v0] Signin API response status:", response.status)
+
+    // Check if response is JSON
+    const contentType = response.headers.get("content-type")
+    if (!contentType?.includes("application/json")) {
+      const text = await response.text()
+      console.error("[v0] Non-JSON response:", text.substring(0, 200))
+      return { error: "Server error - invalid response format" }
+    }
 
     const result = await response.json()
 
@@ -111,15 +137,25 @@ export async function signOut() {
   try {
     console.log("[v0] Starting sign out process")
     
-    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth/logout`, {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+    const response = await fetch(`${appUrl}/api/auth/logout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     })
 
-    const result = await response.json()
+    console.log("[v0] Logout API response status:", response.status)
 
-    if (!response.ok || result.error) {
-      console.error("[v0] Logout API error:", result.error)
+    // Check if response is JSON before parsing
+    const contentType = response.headers.get("content-type")
+    if (contentType?.includes("application/json")) {
+      try {
+        const result = await response.json()
+        if (!response.ok || result.error) {
+          console.error("[v0] Logout API error:", result.error)
+        }
+      } catch (parseErr) {
+        console.error("[v0] Failed to parse logout response:", parseErr)
+      }
     }
 
     // Always redirect to login regardless of API response
