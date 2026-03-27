@@ -1,6 +1,5 @@
 "use client"
 
-import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { useRouter, usePathname } from "next/navigation"
 import { Gamepad2, LogOut, LayoutDashboard, Calendar, CalendarDays, User } from "lucide-react"
@@ -8,6 +7,7 @@ import Link from "next/link"
 import type { Profile } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { signOut } from "@/app/auth/actions"
 
 interface NavbarProps {
   profile: Profile | null
@@ -18,9 +18,13 @@ export function Navbar({ profile }: NavbarProps) {
   const pathname = usePathname()
 
   const handleLogout = async () => {
-    const supabase = createClient()
-    await supabase.auth.signOut()
-    router.push("/auth/login")
+    try {
+      await signOut()
+    } catch (error) {
+      console.error("[v0] Logout failed:", error)
+      // Still redirect to login
+      router.push("/auth/login")
+    }
   }
 
   const navItems = [

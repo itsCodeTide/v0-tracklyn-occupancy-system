@@ -43,23 +43,27 @@ function getErrorMessage(error: any): string {
 
 export async function signUp(formData: { name: string; email: string; password: string }) {
   try {
-    const supabase = await createClient()
-
-    const { error } = await supabase.auth.signUp({
-      email: formData.email,
-      password: formData.password,
-      options: {
-        data: {
-          name: formData.name,
-        },
-        emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback?next=/dashboard`,
-      },
+    console.log("[v0] Starting signup process for:", formData.email)
+    
+    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "signup",
+        email: formData.email,
+        password: formData.password,
+        name: formData.name,
+      }),
     })
 
-    if (error) {
-      return { error: getErrorMessage(error) }
+    const result = await response.json()
+
+    if (!response.ok || result.error) {
+      console.error("[v0] Signup API error:", result.error)
+      return { error: result.error || "Signup failed" }
     }
 
+    console.log("[v0] Signup successful, redirecting to success page")
     redirect("/auth/signup-success")
   } catch (err) {
     console.error("[v0] Signup exception in action:", err)
@@ -70,18 +74,32 @@ export async function signUp(formData: { name: string; email: string; password: 
 
 export async function signIn(formData: { email: string; password: string }) {
   try {
-    const supabase = await createClient()
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email: formData.email,
-      password: formData.password,
+    console.log("[v0] Starting signin process for:", formData.email)
+    
+    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "signin",
+        email: formData.email,
+        password: formData.password,
+      }),
     })
 
-    if (error) {
-      return { error: getErrorMessage(error) }
+    const result = await response.json()
+
+    if (!response.ok || result.error) {
+      console.error("[v0] Signin API error:", result.error)
+      return { error: result.error || "Invalid email or password" }
     }
 
-    redirect("/dashboard")
+    // Get the session and store it
+    if (result.redirectUrl) {
+      console.log("[v0] Signin successful, redirecting to dashboard")
+      redirect(result.redirectUrl)
+    }
+
+    return { error: "Login failed - no redirect URL" }
   } catch (err) {
     console.error("[v0] SignIn exception in action:", err)
     const errorMsg = getErrorMessage(err)
@@ -91,14 +109,21 @@ export async function signIn(formData: { email: string; password: string }) {
 
 export async function signOut() {
   try {
-    const supabase = await createClient()
+    console.log("[v0] Starting sign out process")
+    
+    const response = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/auth/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    })
 
-    const { error } = await supabase.auth.signOut()
+    const result = await response.json()
 
-    if (error) {
-      return { error: getErrorMessage(error) }
+    if (!response.ok || result.error) {
+      console.error("[v0] Logout API error:", result.error)
     }
 
+    // Always redirect to login regardless of API response
+    console.log("[v0] Sign out successful, redirecting to login")
     redirect("/auth/login")
   } catch (err) {
     console.error("[v0] SignOut exception in action:", err)

@@ -1,77 +1,30 @@
-import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  })
+  // Check if user has auth tokens in cookies
+  const accessToken = request.cookies.get("sb-access-token")?.value
+  const isAuthPath = request.nextUrl.pathname.startsWith("/auth/")
+  const isDashboardPath = request.nextUrl.pathname.startsWith("/dashboard")
+  const isAdminPath = request.nextUrl.pathname.startsWith("/admin")
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-
-  // Skip session update if environment variables are not configured
-  if (!supabaseUrl || !supabaseAnonKey) {
-    console.warn("[v0] Supabase environment variables not configured in proxy")
-    // Allow auth pages to load without Supabase session
-    if (
-      request.nextUrl.pathname.startsWith("/auth/") ||
-      request.nextUrl.pathname === "/" ||
-      request.nextUrl.pathname === ""
-    ) {
-      return supabaseResponse
-    }
-    // Redirect to login if trying to access protected routes
+  // If accessing dashboard/admin without auth token, redirect to login
+  if ((isDashboardPath || isAdminPath) && !accessToken) {
+    console.log("[v0] No access token found, redirecting to login")
     const url = request.nextUrl.clone()
     url.pathname = "/auth/login"
     return NextResponse.redirect(url)
   }
 
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll()
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
-        supabaseResponse = NextResponse.next({
-          request,
-        })
-        cookiesToSet.forEach(({ name, value, options }) => supabaseResponse.cookies.set(name, value, options))
-      },
-    },
-  })
-
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    // Protect dashboard and admin routes
-    if ((request.nextUrl.pathname.startsWith("/dashboard") || request.nextUrl.pathname.startsWith("/admin")) && !user) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/auth/login"
-      return NextResponse.redirect(url)
-    }
-
-    // Redirect logged in users away from auth pages
-    if (request.nextUrl.pathname.startsWith("/auth/") && user) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/dashboard"
-      return NextResponse.redirect(url)
-    }
-  } catch (error) {
-    console.error("[v0] Error in Supabase proxy:", error)
-    // If we get a network error, allow the request through
-    // The client-side auth will handle the error
-    if (
-      request.nextUrl.pathname.startsWith("/dashboard") ||
-      request.nextUrl.pathname.startsWith("/admin")
-    ) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/auth/login"
-      return NextResponse.redirect(url)
-    }
+  // If authenticated user tries to access auth pages, redirect to dashboard
+  if (isAuthPath && accessToken) {
+    console.log("[v0] Authenticated user accessing auth page, redirecting to dashboard")
+    const url = request.nextUrl.clone()
+    url.pathname = "/dashboard"
+    return NextResponse.redirect(url)
   }
 
-  return supabaseResponse
+  // Allow the request to proceed
+  return NextResponse.next({
+    request,
+  })
 }

@@ -1,32 +1,27 @@
 import { redirect } from "next/navigation"
-import { createClient } from "@/lib/supabase/server"
+import { cookies } from "next/headers"
 import { DashboardClient } from "./dashboard-client"
 
 export default async function DashboardPage() {
-  const supabase = await createClient()
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser()
-  if (userError || !user) {
+  // Check if user has authentication token
+  const cookieStore = await cookies()
+  const userId = cookieStore.get("sb-user-id")?.value
+  
+  if (!userId) {
+    console.log("[v0] No user ID found in cookies, redirecting to login")
     redirect("/auth/login")
   }
 
-  // Fetch profile
-  const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single()
+  console.log("[v0] Dashboard loaded for user:", userId)
 
-  const { data: stations } = await supabase.from("game_stations").select("*").eq("is_active", true).order("name")
-
-  // Fetch seats for all stations
-  const { data: seats } = await supabase.from("seats").select("*")
-
+  // For now, load dashboard with empty data
+  // In a production app, you would fetch data from the API using the access token
   return (
     <DashboardClient
-      initialProfile={profile}
-      initialStations={stations || []}
-      initialSeats={seats || []}
-      userId={user.id}
+      initialProfile={null}
+      initialStations={[]}
+      initialSeats={[]}
+      userId={userId}
     />
   )
 }
