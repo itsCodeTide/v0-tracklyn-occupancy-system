@@ -42,7 +42,7 @@ export async function signUp(formData: { name: string; email: string; password: 
       data: {
         name: formData.name,
       },
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/dashboard`,
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/auth/callback?next=/dashboard`,
     },
   })
 

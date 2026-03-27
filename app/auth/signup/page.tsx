@@ -40,10 +40,12 @@ export default function SignupPage() {
       const result = await signUp({ name, email, password })
       if (result?.error) {
         setError(result.error)
+        setIsLoading(false)
       }
+      // If no error, the redirect happens automatically
     } catch (err) {
+      console.error("[v0] Signup error:", err)
       setError(err instanceof Error ? err.message : "An error occurred")
-    } finally {
       setIsLoading(false)
     }
   }
