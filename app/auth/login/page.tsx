@@ -22,16 +22,25 @@ export default function LoginPage() {
     setIsLoading(true)
     setError(null)
 
+    if (!email || !password) {
+      setError("Please enter both email and password")
+      setIsLoading(false)
+      return
+    }
+
     try {
+      console.log("[v0] Attempting login with email:", email)
       const result = await signIn({ email, password })
       if (result?.error) {
+        console.error("[v0] Login returned error:", result.error)
         setError(result.error)
         setIsLoading(false)
       }
       // If no error, the redirect happens automatically
     } catch (err) {
-      console.error("[v0] Login error:", err)
-      setError(err instanceof Error ? err.message : "An error occurred")
+      console.error("[v0] Login exception:", err)
+      const errorMsg = err instanceof Error ? err.message : "An error occurred during login"
+      setError(errorMsg)
       setIsLoading(false)
     }
   }

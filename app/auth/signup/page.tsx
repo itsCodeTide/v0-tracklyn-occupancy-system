@@ -24,6 +24,12 @@ export default function SignupPage() {
     setIsLoading(true)
     setError(null)
 
+    if (!name || !email || !password || !confirmPassword) {
+      setError("Please fill in all fields")
+      setIsLoading(false)
+      return
+    }
+
     if (password !== confirmPassword) {
       setError("Passwords do not match")
       setIsLoading(false)
@@ -37,15 +43,18 @@ export default function SignupPage() {
     }
 
     try {
+      console.log("[v0] Attempting signup with email:", email)
       const result = await signUp({ name, email, password })
       if (result?.error) {
+        console.error("[v0] Signup returned error:", result.error)
         setError(result.error)
         setIsLoading(false)
       }
       // If no error, the redirect happens automatically
     } catch (err) {
-      console.error("[v0] Signup error:", err)
-      setError(err instanceof Error ? err.message : "An error occurred")
+      console.error("[v0] Signup exception:", err)
+      const errorMsg = err instanceof Error ? err.message : "An error occurred during signup"
+      setError(errorMsg)
       setIsLoading(false)
     }
   }
