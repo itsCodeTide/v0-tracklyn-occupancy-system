@@ -8,7 +8,13 @@ import { Clock, MapPin, Search, SlidersHorizontal, Star, Users, X } from "lucide
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { gamingZones } from "@/lib/seed-data";
 
 const locations = [
@@ -142,7 +148,8 @@ export default function GamingZonePage() {
       <div className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
         <div className="mb-6 flex items-center justify-between">
           <p className="text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{filteredZones.length}</span> gaming zones
+            Showing{" "}
+            <span className="font-medium text-foreground">{filteredZones.length}</span> gaming zones
           </p>
         </div>
 
@@ -162,8 +169,8 @@ export default function GamingZonePage() {
                 zone.occupancyStatus === "available"
                   ? "bg-[radial-gradient(circle_at_top_right,rgba(72,255,165,0.28),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
                   : zone.occupancyStatus === "almost-full"
-                  ? "bg-[radial-gradient(circle_at_top_right,rgba(255,206,84,0.24),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
-                  : "bg-[radial-gradient(circle_at_top_right,rgba(255,99,99,0.22),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]";
+                    ? "bg-[radial-gradient(circle_at_top_right,rgba(255,206,84,0.24),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
+                    : "bg-[radial-gradient(circle_at_top_right,rgba(255,99,99,0.22),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]";
 
               return (
                 <motion.div
@@ -181,9 +188,11 @@ export default function GamingZonePage() {
                       }`}
                     >
                       <Image
-                        src={zone.imageUrls[0]}
+                        src={isMobileArena ? "/mobile-gaming-arena.jpg" : zone.imageUrls[0]}
                         alt={zone.title}
                         fill
+                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        priority={index < 3}
                         className="object-cover transition-transform duration-500 group-hover:scale-105"
                       />
                       <div className={`absolute inset-0 ${overlayClass}`} />
@@ -205,8 +214,8 @@ export default function GamingZonePage() {
                             zone.occupancyStatus === "available"
                               ? "bg-green-500/90 text-white"
                               : zone.occupancyStatus === "almost-full"
-                              ? "bg-yellow-500/90 text-black"
-                              : "bg-red-500/90 text-white"
+                                ? "bg-yellow-500/90 text-black"
+                                : "bg-red-500/90 text-white"
                           }
                         >
                           <Users className="mr-1 h-3 w-3" />
@@ -244,7 +253,7 @@ export default function GamingZonePage() {
                               <span className="text-xs text-white/70">({zone.reviewCount} reviews)</span>
                             </div>
                             <div className="text-right">
-                              <p className="text-lg font-bold text-white">₹{zone.priceInr}</p>
+                              <p className="text-lg font-bold text-white">{`\u20B9${zone.priceInr}`}</p>
                               <p className="flex items-center justify-end gap-1 text-xs text-white/70">
                                 <Clock className="h-3 w-3" />
                                 per hour

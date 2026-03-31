@@ -48,6 +48,64 @@ const liveGatewayReady = Boolean(
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID && process.env.NEXT_PUBLIC_COMPANY_NAME
 );
 
+const supportedBanks = [
+  "State Bank of India",
+  "HDFC Bank",
+  "ICICI Bank",
+  "Axis Bank",
+  "Kotak Mahindra Bank",
+  "Punjab National Bank",
+  "Bank of Baroda",
+  "Canara Bank",
+  "IDFC First Bank",
+  "IndusInd Bank",
+];
+
+const normalizeCardNumber = (value: string) => value.replace(/\D/g, "").slice(0, 16);
+
+const formatCardNumber = (value: string) =>
+  normalizeCardNumber(value)
+    .replace(/(.{4})/g, "$1 ")
+    .trim();
+
+const normalizeExpiry = (value: string) => {
+  const digits = value.replace(/\D/g, "").slice(0, 4);
+  if (digits.length < 3) {
+    return digits;
+  }
+
+  return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+};
+
+const detectCardBrand = (cardNumber: string) => {
+  if (/^4/.test(cardNumber)) {
+    return "Visa";
+  }
+
+  if (/^(5[1-5]|2[2-7])/.test(cardNumber)) {
+    return "Mastercard";
+  }
+
+  if (/^6/.test(cardNumber)) {
+    return "RuPay";
+  }
+
+  if (/^3[47]/.test(cardNumber)) {
+    return "Amex";
+  }
+
+  return "Card";
+};
+
+const maskCardNumber = (cardNumber: string) => {
+  const digits = normalizeCardNumber(cardNumber);
+  if (digits.length < 4) {
+    return "Card";
+  }
+
+  return `${detectCardBrand(digits)} ending ${digits.slice(-4)}`;
+};
+
 const loadRazorpayScript = () =>
   new Promise<boolean>((resolve) => {
     if (window.Razorpay) {
@@ -76,6 +134,7 @@ function CheckoutContent() {
   } = useBookingStore();
   const addBooking = useAppStore((state) => state.addBooking);
   const addPayment = useAppStore((state) => state.addPayment);
+  const addSavedPaymentMethod = useAppStore((state) => state.addSavedPaymentMethod);
   const allBookings = useAppStore((state) => state.bookings);
   const settingsMap = useAppStore((state) => state.settings);
   const settings = useMemo(
@@ -88,6 +147,15 @@ function CheckoutContent() {
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentOption>("upi");
   const [upiId, setUpiId] = useState("");
+  const [cardholderName, setCardholderName] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [cardCvv, setCardCvv] = useState("");
+  const [saveCardForLater, setSaveCardForLater] = useState(false);
+  const [selectedBank, setSelectedBank] = useState("");
+  const [netBankingCustomerId, setNetBankingCustomerId] = useState("");
+  const [netBankingAccountHolder, setNetBankingAccountHolder] = useState("");
+  const [saveBankForLater, setSaveBankForLater] = useState(false);
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number } | null>(null);
   const [useWallet, setUseWallet] = useState(false);
@@ -136,6 +204,7 @@ function CheckoutContent() {
     ],
     [selectedSeats.length, currentItem?.title, quantity, subtotal, gst, convenienceFee]
   );
+  const cardBrand = useMemo(() => detectCardBrand(normalizeCardNumber(cardNumber)), [cardNumber]);
 
   const applyCoupon = () => {
     const normalized = couponCode.trim().toUpperCase();
@@ -170,6 +239,109 @@ function CheckoutContent() {
       .flatMap((booking) => booking.selectedSeats.map((seat) => seat.id));
 
     return !selectedSeats.some((seat) => conflictingSeatIds.includes(seat.id));
+  };
+
+  const validatePaymentDetails = () => {
+    if (paymentMethod === "upi") {
+      if (!upiId.trim()) {
+        toast.error("Enter your UPI ID to continue.");
+        return false;
+      }
+
+      if (!/^[\w.-]{2,256}@[a-zA-Z]{2,64}$/.test(upiId.trim())) {
+        toast.error("Enter a valid UPI ID like `yourname@upi`.");
+        return false;
+      }
+    }
+
+    if (paymentMethod === "card") {
+      const digits = normalizeCardNumber(cardNumber);
+      if (cardholderName.trim().length < 3) {
+        toast.error("Enter the cardholder name.");
+        return false;
+      }
+
+      if (digits.length < 16) {
+        toast.error("Enter a valid 16-digit card number.");
+        return false;
+      }
+
+      if (!/^\d{2}\/\d{2}$/.test(cardExpiry)) {
+        toast.error("Enter expiry in MM/YY format.");
+        return false;
+      }
+
+      const [monthValue, yearValue] = cardExpiry.split("/").map((part) => Number(part));
+      if (!monthValue || monthValue < 1 || monthValue > 12) {
+        toast.error("Enter a valid expiry month.");
+        return false;
+      }
+
+      const expiryDate = new Date(2000 + yearValue, monthValue, 0);
+      if (expiryDate < new Date()) {
+        toast.error("This card looks expired.");
+        return false;
+      }
+
+      if (!/^\d{3,4}$/.test(cardCvv)) {
+        toast.error("Enter a valid CVV.");
+        return false;
+      }
+    }
+
+    if (paymentMethod === "netbanking") {
+      if (!selectedBank) {
+        toast.error("Select your bank to continue.");
+        return false;
+      }
+
+      if (netBankingCustomerId.trim().length < 4) {
+        toast.error("Enter your bank customer ID or login ID.");
+        return false;
+      }
+
+      if (netBankingAccountHolder.trim().length < 3) {
+        toast.error("Enter the account holder name.");
+        return false;
+      }
+    }
+
+    return true;
+  };
+
+  const maybeSavePaymentMethod = () => {
+    if (!user) {
+      return;
+    }
+
+    if (paymentMethod === "upi" && upiId.trim()) {
+      addSavedPaymentMethod(user.uid, {
+        type: "upi",
+        label: "UPI",
+        value: upiId.trim(),
+        isDefault: settings?.savedPaymentMethods.length === 0,
+      });
+      return;
+    }
+
+    if (paymentMethod === "card" && saveCardForLater) {
+      addSavedPaymentMethod(user.uid, {
+        type: "card",
+        label: cardBrand,
+        value: maskCardNumber(cardNumber),
+        isDefault: settings?.savedPaymentMethods.length === 0,
+      });
+      return;
+    }
+
+    if (paymentMethod === "netbanking" && saveBankForLater) {
+      addSavedPaymentMethod(user.uid, {
+        type: "netbanking",
+        label: "Net Banking",
+        value: `${selectedBank} (${netBankingCustomerId.trim()})`,
+        isDefault: settings?.savedPaymentMethods.length === 0,
+      });
+    }
   };
 
   const finalizeBooking = ({
@@ -228,6 +400,7 @@ function CheckoutContent() {
       providerOrderId,
       providerName,
     });
+    maybeSavePaymentMethod();
 
     setConfirmedBooking(booking);
     clearBooking();
@@ -346,6 +519,10 @@ function CheckoutContent() {
 
     if (paymentMethod === "upi" && !upiId && !liveGatewayReady) {
       toast.message("Demo mode is active. Live UPI validation will work after Razorpay setup.");
+    }
+
+    if (!validatePaymentDetails()) {
+      return;
     }
 
     if (!seatsStillAvailable()) {
@@ -640,6 +817,129 @@ function CheckoutContent() {
                     <p className="text-xs text-muted-foreground">
                       This QR flow is a fallback while your Razorpay credentials are being finalized.
                       For fully automated payment verification in production, use a valid Razorpay key pair and webhook.
+                    </p>
+                  </div>
+                )}
+
+                {paymentMethod === "card" && (
+                  <div className="space-y-4 rounded-xl border border-border/50 bg-background/40 p-4">
+                    <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/10 px-4 py-3">
+                      <div>
+                        <p className="text-sm text-muted-foreground">Accepted network</p>
+                        <p className="font-semibold">{cardBrand}</p>
+                      </div>
+                      <CreditCard className="h-6 w-6 text-primary" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="cardholderName">Cardholder Name</Label>
+                      <Input
+                        id="cardholderName"
+                        placeholder="Name on card"
+                        value={cardholderName}
+                        onChange={(event) => setCardholderName(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="cardNumber">Card Number</Label>
+                      <Input
+                        id="cardNumber"
+                        inputMode="numeric"
+                        placeholder="1234 5678 9012 3456"
+                        value={formatCardNumber(cardNumber)}
+                        onChange={(event) => setCardNumber(normalizeCardNumber(event.target.value))}
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="cardExpiry">Expiry</Label>
+                        <Input
+                          id="cardExpiry"
+                          inputMode="numeric"
+                          placeholder="MM/YY"
+                          value={cardExpiry}
+                          onChange={(event) => setCardExpiry(normalizeExpiry(event.target.value))}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="cardCvv">CVV</Label>
+                        <Input
+                          id="cardCvv"
+                          inputMode="numeric"
+                          type="password"
+                          placeholder="123"
+                          value={cardCvv}
+                          onChange={(event) => setCardCvv(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-3">
+                      <Checkbox
+                        id="saveCard"
+                        checked={saveCardForLater}
+                        onCheckedChange={(checked) => setSaveCardForLater(Boolean(checked))}
+                      />
+                      <Label htmlFor="saveCard" className="cursor-pointer text-sm text-muted-foreground">
+                        Save only masked card info for faster checkout next time
+                      </Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      For security, full card number and CVV are used only for this checkout step
+                      and are never saved to your account.
+                    </p>
+                  </div>
+                )}
+
+                {paymentMethod === "netbanking" && (
+                  <div className="space-y-4 rounded-xl border border-border/50 bg-background/40 p-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="selectedBank">Select Bank</Label>
+                      <select
+                        id="selectedBank"
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background"
+                        value={selectedBank}
+                        onChange={(event) => setSelectedBank(event.target.value)}
+                      >
+                        <option value="">Choose your bank</option>
+                        {supportedBanks.map((bank) => (
+                          <option key={bank} value={bank}>
+                            {bank}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="netBankingCustomerId">Customer ID / Login ID</Label>
+                        <Input
+                          id="netBankingCustomerId"
+                          placeholder="Enter bank login ID"
+                          value={netBankingCustomerId}
+                          onChange={(event) => setNetBankingCustomerId(event.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="netBankingAccountHolder">Account Holder Name</Label>
+                        <Input
+                          id="netBankingAccountHolder"
+                          placeholder="Account holder"
+                          value={netBankingAccountHolder}
+                          onChange={(event) => setNetBankingAccountHolder(event.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-3">
+                      <Checkbox
+                        id="saveBank"
+                        checked={saveBankForLater}
+                        onCheckedChange={(checked) => setSaveBankForLater(Boolean(checked))}
+                      />
+                      <Label htmlFor="saveBank" className="cursor-pointer text-sm text-muted-foreground">
+                        Save this bank label for faster future checkout
+                      </Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Your bank password or OTP is never collected here. In live mode, your bank
+                      completes authentication on its secure page.
                     </p>
                   </div>
                 )}
