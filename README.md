@@ -8,7 +8,6 @@ Tracklyn is a Next.js gamezone occupancy and booking app with Firebase Authentic
 👤 User authentication and account management   
 📊 Dashboard with game statistics and tracking   
 💾 Database-backed storage for player and game data   
-
 ☁️ Cloud deployment with backend integration      
 🔒 Secure login and user management   
 💳 Billing-ready architecture for SaaS deployments (if needed)   
