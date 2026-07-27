@@ -378,11 +378,3 @@ Portfolio
 https://labhjethe.vercel.app
 
 ---
-
-<div align="center">
-
-### ⭐ If you found this project helpful, please consider giving it a Star!
-
-Made with ❤️ using Next.js & React
-
-</div>
