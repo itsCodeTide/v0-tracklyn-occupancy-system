@@ -1,83 +1,388 @@
-# Tracklyn
+<div align="center">
 
-Tracklyn is a Next.js gamezone occupancy and booking app with Firebase Authentication and Firestore.
+# 🚀 Tracklyn
+### AI-Powered Real-Time Occupancy Monitoring & Analytics Platform
 
-## Key Features
+Tracklyn is an intelligent occupancy tracking platform that enables organizations to monitor, analyze, and optimize space utilization in real time. It provides live occupancy visualization, historical analytics, capacity monitoring, and actionable insights through an intuitive dashboard.
 
-🎮 Game library management   
-👤 User authentication and account management   
-📊 Dashboard with game statistics and tracking   
-💾 Database-backed storage for player and game data   
-☁️ Cloud deployment with backend integration      
-🔒 Secure login and user management   
-💳 Billing-ready architecture for SaaS deployments (if needed)   
+---
 
-## Local setup
+[![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=nextdotjs)]()
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)]()
+[![React](https://img.shields.io/badge/React-61DAFB?logo=react&logoColor=black)]()
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-06B6D4?logo=tailwindcss&logoColor=white)]()
+[![Vercel](https://img.shields.io/badge/Deploy-Vercel-black?logo=vercel)]()
+[![License](https://img.shields.io/badge/License-MIT-green)]()
 
-1. Install dependencies:
+</div>
+
+---
+
+# 📖 Overview
+
+Modern campuses, offices, malls, libraries, and public spaces often struggle with inefficient space utilization due to the lack of real-time occupancy visibility.
+
+**Tracklyn** solves this problem by providing a modern dashboard that continuously tracks occupancy levels, visualizes trends, and helps organizations make informed operational decisions.
+
+Whether it's preventing overcrowding, improving resource allocation, or analyzing visitor behavior, Tracklyn delivers meaningful occupancy intelligence through an elegant web interface.
+
+---
+
+# ✨ Features
+
+## 📊 Real-Time Occupancy Dashboard
+
+- Live occupancy monitoring
+- Current capacity utilization
+- Occupancy percentage
+- Available space calculation
+- Interactive statistics cards
+
+---
+
+## 📈 Analytics
+
+- Historical occupancy trends
+- Daily analytics
+- Weekly reports
+- Monthly reports
+- Peak hours identification
+- Average occupancy calculation
+
+---
+
+## 🏢 Multi-Space Monitoring
+
+Track multiple locations simultaneously.
+
+Example:
+
+- Library
+- Cafeteria
+- Auditorium
+- Classroom
+- Conference Room
+- Office Floor
+
+---
+
+## 📉 Interactive Charts
+
+Beautiful visualizations including:
+
+- Line Charts
+- Bar Charts
+- Area Charts
+- Pie Charts
+- Occupancy Timeline
+- Capacity Comparison
+
+---
+
+## 🚨 Capacity Alerts
+
+Automatically detect:
+
+- Near full occupancy
+- Over-capacity conditions
+- Low utilization
+- Peak traffic periods
+
+---
+
+## 📱 Responsive Design
+
+Optimized for:
+
+- Desktop
+- Tablet
+- Mobile
+
+---
+
+## ⚡ Modern UI
+
+- Glassmorphism
+- Smooth animations
+- Clean dashboard
+- Responsive layout
+- Fast loading
+
+---
+
+# 🛠 Tech Stack
+
+## Frontend
+
+- Next.js
+- React
+- TypeScript
+- Tailwind CSS
+
+## UI Components
+
+- shadcn/ui
+- Lucide Icons
+
+## Charts
+
+- Recharts
+
+## Deployment
+
+- Vercel
+
+---
+
+# 📂 Project Structure
+
+```
+Tracklyn
+│
+├── app/
+│   ├── dashboard/
+│   ├── analytics/
+│   ├── settings/
+│   └── page.tsx
+│
+├── components/
+│   ├── charts/
+│   ├── dashboard/
+│   ├── layout/
+│   └── ui/
+│
+├── lib/
+│
+├── hooks/
+│
+├── public/
+│
+├── styles/
+│
+└── README.md
+```
+
+---
+
+# 🚀 Getting Started
+
+## Clone Repository
+
+```bash
+git clone https://github.com/itsCodeTide/v0-tracklyn-occupancy-system.git
+
+cd v0-tracklyn-occupancy-system
+```
+
+---
+
+## Install Dependencies
 
 ```bash
 npm install
 ```
 
-2. Create `.env.local` from `.env.example` and fill your Firebase values.
+or
 
-3. Run locally:
+```bash
+pnpm install
+```
+
+---
+
+## Start Development Server
 
 ```bash
 npm run dev
 ```
 
-## Deploy to Vercel
+Open
 
-1. Push this project to GitHub.
-2. Import the repo in Vercel.
-3. In Vercel project settings, add these environment variables:
-
-- `NEXT_PUBLIC_FIREBASE_API_KEY`
-- `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
-- `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
-- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
-- `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
-- `NEXT_PUBLIC_FIREBASE_APP_ID`
-- `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID` (optional)
-
-4. Deploy.
-
-## Firebase checklist for working signup/login
-
-In Firebase Console:
-
-1. **Authentication > Sign-in method**
-   - Enable `Email/Password`.
-   - Enable `Google` if you use Google login.
-
-2. **Authentication > Settings > Authorized domains**
-   - Add `localhost` for local development.
-   - Add your Vercel production domain (for example `your-app.vercel.app`).
-   - Add your custom domain too if used.
-
-3. **Firestore Database > Rules**
-   - Ensure authenticated users can create/read their own profile document in `users/{uid}`.
-
-Example rules:
-
-```txt
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read, create, update: if request.auth != null && request.auth.uid == userId;
-      allow delete: if false;
-    }
-  }
-}
+```
+http://localhost:3000
 ```
 
-## Production verification
+---
 
-This project builds successfully with:
+## Build Production
 
 ```bash
 npm run build
 ```
+
+Run production server
+
+```bash
+npm start
+```
+
+---
+
+# 📊 Dashboard Includes
+
+✔ Live Occupancy
+
+✔ Capacity Usage
+
+✔ Occupancy Percentage
+
+✔ Historical Data
+
+✔ Peak Hour Analysis
+
+✔ Utilization Reports
+
+✔ Interactive Charts
+
+✔ Responsive Dashboard
+
+---
+
+# 🎯 Use Cases
+
+### 🏫 Universities
+
+Monitor classrooms and study areas.
+
+### 🏢 Offices
+
+Track workspace utilization.
+
+### 🛍 Shopping Malls
+
+Monitor visitor density.
+
+### 📚 Libraries
+
+Avoid overcrowding.
+
+### 🏥 Hospitals
+
+Manage waiting areas.
+
+### 🎤 Event Venues
+
+Monitor audience capacity.
+
+---
+
+# 🔥 Future Improvements
+
+- AI occupancy prediction
+- Computer Vision integration
+- CCTV support
+- Heatmaps
+- Multi-building support
+- Role-based authentication
+- Notifications
+- Mobile application
+- IoT sensor integration
+- REST API
+- Export analytics
+- Dark mode
+- Cloud database
+- Real-time WebSocket updates
+
+---
+
+# 📸 Screenshots
+
+Add screenshots here.
+
+```
+screenshots/
+
+dashboard.png
+
+analytics.png
+
+reports.png
+
+mobile.png
+```
+
+---
+
+# ⚙ Environment Variables
+
+Create
+
+```
+.env.local
+```
+
+Example
+
+```env
+NEXT_PUBLIC_APP_NAME=Tracklyn
+```
+
+---
+
+# 📈 Performance Goals
+
+- ⚡ Fast page load
+- 📱 Fully responsive
+- ♿ Accessible UI
+- 🚀 Optimized production build
+- 🎨 Modern user experience
+
+---
+
+# 🤝 Contributing
+
+Contributions are welcome!
+
+1. Fork the repository
+
+2. Create a new branch
+
+```bash
+git checkout -b feature/new-feature
+```
+
+3. Commit changes
+
+```bash
+git commit -m "Add new feature"
+```
+
+4. Push
+
+```bash
+git push origin feature/new-feature
+```
+
+5. Open a Pull Request
+
+---
+
+# 📄 License
+
+Distributed under the MIT License.
+
+---
+
+# 👨‍💻 Author
+
+**Labh Jethe**
+
+Backend Engineer • Cloud Native Developer • AI Enthusiast
+
+GitHub
+
+https://github.com/itsCodeTide
+
+Portfolio
+
+https://labhjethe.vercel.app
+
+---
+
+<div align="center">
+
+### ⭐ If you found this project helpful, please consider giving it a Star!
+
+Made with ❤️ using Next.js & React
+
+</div>
