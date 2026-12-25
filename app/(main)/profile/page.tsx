@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { motion } from "framer-motion";
 import {
   CalendarDays,
@@ -39,9 +38,7 @@ export default function ProfilePage() {
     );
   }
 
-  const profile = useMemo(
-    () =>
-      profiles[uid] || {
+  const profile = profiles[uid] || {
         fullName: user.displayName || "Player One",
         email: user.email || "",
         phone: "",
@@ -50,11 +47,9 @@ export default function ProfilePage() {
         gamerTag: "@playerone",
         membership: "Free" as const,
         favoriteGames: [],
-      },
-    [profiles, uid, user.displayName, user.email]
-  );
-  const bookings = useMemo(() => allBookings.filter((booking) => booking.userId === uid), [allBookings, uid]);
-  const payments = useMemo(() => allPayments.filter((payment) => payment.userId === uid), [allPayments, uid]);
+      };
+  const bookings = allBookings.filter((booking) => booking.userId === uid);
+  const payments = allPayments.filter((payment) => payment.userId === uid);
 
   const totalSpent = payments.reduce((sum, payment) => sum + payment.amount, 0);
 

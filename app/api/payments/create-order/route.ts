@@ -1,7 +1,21 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { getPublicPaymentConfig, isRazorpayConfigured } from "@/lib/payment";
+import { cafeItems, events, gamingZones, tournaments } from "@/lib/seed-data";
+import { getAuthenticatedUser } from "@/lib/server-auth";
+
+const catalogPrice = (itemType: string, itemId: string): number | null => {
+  if (itemType === "gamingzone") return gamingZones.find((item) => item.id === itemId || item.slug === itemId)?.priceInr ?? null;
+  if (itemType === "event") return events.find((item) => item.id === itemId || item.slug === itemId)?.priceInr ?? null;
+  if (itemType === "tournament") return tournaments.find((item) => item.id === itemId || item.slug === itemId)?.entryFeeInr ?? null;
+  if (itemType === "cafe") return cafeItems.find((item) => item.id === itemId)?.priceInr ?? null;
+  return null;
+};
 
 export async function POST(request: Request) {
+  const user = await getAuthenticatedUser(request);
+  if (!user) return NextResponse.json({ error: "Sign in to create a payment order." }, { status: 401 });
+
   if (!isRazorpayConfigured()) {
     return NextResponse.json(
       { error: "Razorpay is not configured on this deployment." },
@@ -11,21 +25,26 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const amount = Number(body.amount || 0);
+    const { itemType, itemId } = body;
+    const quantity = Number(body.quantity);
+    const unitPriceInr = catalogPrice(itemType, itemId);
 
-    if (!amount || amount <= 0) {
-      return NextResponse.json({ error: "A valid amount is required." }, { status: 400 });
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20 || unitPriceInr === null) {
+      return NextResponse.json({ error: "A valid catalog item and quantity (1–20) are required." }, { status: 400 });
     }
+    const subtotalInr = unitPriceInr * quantity;
+    const amountPaise = (subtotalInr + Math.round(subtotalInr * 0.18) + 29) * 100;
+    const receipt = `trk_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
     const credentials = Buffer.from(
       `${process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`
     ).toString("base64");
 
     const payload = {
-      amount: Math.round(amount * 100),
+      amount: amountPaise,
       currency: "INR",
-      receipt: body.receipt || `trk_${Date.now()}`,
-      notes: body.notes || {},
+      receipt,
+      notes: { itemType, itemId, quantity: String(quantity), userId: user.id },
     };
 
     const response = await fetch("https://api.razorpay.com/v1/orders", {
@@ -39,9 +58,8 @@ export async function POST(request: Request) {
     });
 
     if (!response.ok) {
-      const message = await response.text();
       return NextResponse.json(
-        { error: "Unable to create payment order.", details: message },
+        { error: "Unable to create payment order." },
         { status: 502 }
       );
     }
@@ -50,6 +68,9 @@ export async function POST(request: Request) {
     return NextResponse.json({
       provider: "razorpay",
       order,
+      itemType,
+      itemId,
+      quantity,
       publicConfig: getPublicPaymentConfig(),
     });
   } catch (error) {

@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
-import { getFirebaseErrorMessage } from "@/lib/firebase-error-message";
 import { toast } from "sonner";
 
 const loginSchema = z.object({
@@ -44,7 +43,7 @@ export default function LoginPage() {
       toast.success("Welcome back!");
       router.push("/");
     } catch (error: unknown) {
-      toast.error(getFirebaseErrorMessage(error, "Failed to sign in. Please try again."));
+      toast.error(error instanceof Error ? error.message : "Failed to sign in. Please try again.");
     } finally {
       setIsLoading(false);
     }
@@ -57,12 +56,7 @@ export default function LoginPage() {
       toast.success("Welcome to Tracklyn!");
       router.push("/");
     } catch (error: unknown) {
-      const firebaseError = error as { code?: string };
-      if (firebaseError.code === "auth/popup-closed-by-user") {
-        toast.error("Sign in cancelled");
-      } else {
-        toast.error(getFirebaseErrorMessage(error, "Failed to sign in with Google."));
-      }
+      toast.error(error instanceof Error ? error.message : "Failed to sign in with Google.");
     } finally {
       setIsGoogleLoading(false);
     }

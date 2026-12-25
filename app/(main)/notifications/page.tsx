@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Bell, CheckCircle2, CreditCard, Radio, Ticket, Zap } from "lucide-react";
 import { AuthRequired } from "@/components/auth-required";
@@ -21,16 +21,9 @@ export default function NotificationsPage() {
   const uid = user?.uid || "__guest__";
   const allBookings = useAppStore((state) => state.bookings);
   const allPayments = useAppStore((state) => state.payments);
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 15000);
-    return () => window.clearInterval(interval);
-  }, []);
-
   const bookings = useMemo(() => allBookings.filter((booking) => booking.userId === uid), [allBookings, uid]);
   const payments = useMemo(() => allPayments.filter((payment) => payment.userId === uid), [allPayments, uid]);
-  const notifications = useMemo(() => buildNotifications(bookings, payments), [bookings, payments, now]);
+  const notifications = useMemo(() => buildNotifications(bookings, payments), [bookings, payments]);
   const unreadCount = notifications.filter((item) => item.unread).length;
 
   if (!user) {

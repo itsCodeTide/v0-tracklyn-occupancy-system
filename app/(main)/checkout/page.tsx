@@ -32,6 +32,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { formatCurrency } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
 import { getDirectUpiConfig } from "@/lib/payment";
+import { supabase } from "@/lib/supabase";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import type { AppBooking, PaymentOption } from "@/lib/types";
 import { toast } from "sonner";
@@ -44,9 +45,7 @@ declare global {
   }
 }
 
-const liveGatewayReady = Boolean(
-  process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID && process.env.NEXT_PUBLIC_COMPANY_NAME
-);
+const liveGatewayReady = Boolean(process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID);
 
 const supportedBanks = [
   "State Bank of India",
@@ -349,11 +348,13 @@ function CheckoutContent() {
     providerName,
     transactionRef,
     providerOrderId,
+    amount,
   }: {
     method: PaymentOption;
-    providerName: "razorpay" | "demo";
+    providerName: "razorpay";
     transactionRef: string;
     providerOrderId?: string;
+    amount: number;
   }) => {
     if (!user || !currentItem) {
       return;
@@ -371,6 +372,11 @@ function CheckoutContent() {
       return;
     }
 
+    if (appliedCoupon || useWallet) {
+      toast.error("Coupons and wallet credits are not available until account balances are stored in the booking system.");
+      return;
+    }
+
     const booking = addBooking({
       userId: user.uid,
       itemId: currentItem.id,
@@ -382,7 +388,7 @@ function CheckoutContent() {
       bookingTime: bookingTime || "Flexible",
       selectedSeats,
       quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
-      totalPrice: total,
+      totalPrice: amount,
       bookingStatus: "confirmed",
       paymentStatus: "paid",
       paymentMethod: method,
@@ -393,7 +399,7 @@ function CheckoutContent() {
     addPayment({
       userId: user.uid,
       bookingId: booking.id,
-      amount: total,
+      amount,
       paymentMethod: method,
       paymentStatus: "success",
       transactionRef,
@@ -407,51 +413,41 @@ function CheckoutContent() {
     toast.success("Payment successful and booking confirmed");
   };
 
-  const handleDemoPayment = async () => {
-    setIsProcessing(true);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    finalizeBooking({
-      method: paymentMethod,
-      providerName: "demo",
-      transactionRef: `demo_${Date.now()}`,
-    });
-    setIsProcessing(false);
-  };
-
   const handleLivePayment = async () => {
     if (!currentItem || !user) {
       return;
     }
 
     setIsProcessing(true);
+    try {
+    const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+    if (!session?.access_token) {
+      toast.error("Your session has expired. Please sign in again.");
+      router.push("/login");
+      return;
+    }
     const razorpayLoaded = await loadRazorpayScript();
 
     if (!razorpayLoaded || !window.Razorpay) {
       setIsProcessing(false);
-      toast.error("Unable to load Razorpay checkout. Falling back to demo payment.");
-      await handleDemoPayment();
+      toast.error("Unable to load Razorpay Checkout. Please try again.");
       return;
     }
 
     const createOrderResponse = await fetch("/api/payments/create-order", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({
-        amount: total,
-        receipt: `trk_${Date.now()}`,
-        notes: {
-          itemType: currentItem.type,
-          itemId: currentItem.id,
-          bookingDate,
-          bookingTime,
-        },
+        itemType: currentItem.type,
+        itemId: currentItem.id,
+        quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
       }),
     });
 
     if (!createOrderResponse.ok) {
       setIsProcessing(false);
-      toast.error("Live payment is not configured yet. Using demo payment flow instead.");
-      await handleDemoPayment();
+      const result = await createOrderResponse.json().catch(() => ({}));
+      toast.error(result.error || "Payment setup is unavailable. No booking was created.");
       return;
     }
 
@@ -480,7 +476,7 @@ function CheckoutContent() {
       handler: async (response: Record<string, string>) => {
         const verifyResponse = await fetch("/api/payments/verify", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
           body: JSON.stringify(response),
         });
 
@@ -495,6 +491,7 @@ function CheckoutContent() {
           providerName: "razorpay",
           transactionRef: verification.transactionRef,
           providerOrderId: verification.providerOrderId,
+          amount: verification.amountPaise / 100,
         });
       },
       modal: {
@@ -503,6 +500,11 @@ function CheckoutContent() {
     });
 
     instance.open();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to start checkout.");
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handlePayment = async () => {
@@ -530,17 +532,17 @@ function CheckoutContent() {
       return;
     }
 
+    if (!liveGatewayReady) {
+      toast.error("Payments are not configured yet. Add the Razorpay test keys to enable checkout.");
+      return;
+    }
+
     if (paymentMethod === "qr") {
-      await handleDemoPayment();
+      toast.error("QR payment is unavailable until a payment provider is configured.");
       return;
     }
 
-    if (liveGatewayReady) {
-      await handleLivePayment();
-      return;
-    }
-
-    await handleDemoPayment();
+    await handleLivePayment();
   };
 
   if (!currentItem) {
@@ -682,9 +684,8 @@ function CheckoutContent() {
                 <CardContent className="flex items-start gap-3 p-4 text-sm text-yellow-100">
                   <AlertCircle className="mt-0.5 h-4 w-4 text-yellow-300" />
                   <div>
-                    Razorpay is not configured yet, so checkout is running in demo mode. The full
-                    live UPI, GPay, PhonePe, Paytm, and card flow will start working as soon as you
-                    add the payment keys.
+                    Razorpay is not configured yet. Checkout stays disabled until test credentials
+                    are added; no demo payment or booking will be recorded.
                   </div>
                 </CardContent>
               </Card>
@@ -1010,7 +1011,7 @@ function CheckoutContent() {
                 </div>
 
                 <Button className="h-12 w-full text-lg" onClick={handlePayment}>
-                  {liveGatewayReady ? `Pay ${formatCurrency(total)}` : `Complete Demo Pay ${formatCurrency(total)}`}
+                  {liveGatewayReady ? `Continue to secure payment` : "Payments unavailable"}
                 </Button>
 
                 <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">

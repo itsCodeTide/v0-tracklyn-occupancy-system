@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -37,9 +36,7 @@ export default function DashboardPage() {
     );
   }
 
-  const profile = useMemo(
-    () =>
-      profiles[uid] || {
+  const profile = profiles[uid] || {
         fullName: user.displayName || "Player One",
         email: user.email || "",
         phone: "",
@@ -48,21 +45,15 @@ export default function DashboardPage() {
         gamerTag: "@playerone",
         membership: "Free" as const,
         favoriteGames: [],
-      },
-    [profiles, uid, user.displayName, user.email]
-  );
-  const settings = useMemo(
-    () =>
-      settingsMap[uid] || {
+      };
+  const settings = settingsMap[uid] || {
         walletBalance: 0,
         preferredPlatform: "pc",
         favoriteGenre: "fps",
         savedPaymentMethods: [],
-      },
-    [settingsMap, uid]
-  );
-  const bookings = useMemo(() => allBookings.filter((booking) => booking.userId === uid), [allBookings, uid]);
-  const payments = useMemo(() => allPayments.filter((payment) => payment.userId === uid), [allPayments, uid]);
+      };
+  const bookings = allBookings.filter((booking) => booking.userId === uid);
+  const payments = allPayments.filter((payment) => payment.userId === uid);
 
   const totalSpent = payments
     .filter((payment) => payment.paymentStatus === "success")

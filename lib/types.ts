@@ -1,4 +1,11 @@
-import type { Timestamp } from "firebase/firestore";
+type Timestamp = string;
+
+export interface AppAuthUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
 
 export interface UserProfile {
   uid: string;

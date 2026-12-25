@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -38,20 +38,15 @@ export default function BookingsPage() {
     );
   }
 
-  const bookings = useMemo(() => allBookings.filter((booking) => booking.userId === uid), [allBookings, uid]);
-  const payments = useMemo(() => allPayments.filter((payment) => payment.userId === uid), [allPayments, uid]);
-
-  const filteredBookings = useMemo(
-    () =>
-      bookings.filter((booking) => {
+  const bookings = allBookings.filter((booking) => booking.userId === uid);
+  const payments = allPayments.filter((payment) => payment.userId === uid);
+  const filteredBookings = bookings.filter((booking) => {
         const matchesQuery =
           booking.title.toLowerCase().includes(query.toLowerCase()) ||
           booking.id.toLowerCase().includes(query.toLowerCase());
         const matchesStatus = statusFilter === "all" || booking.bookingStatus === statusFilter;
         return matchesQuery && matchesStatus;
-      }),
-    [bookings, query, statusFilter]
-  );
+      });
 
   return (
     <div className="min-h-screen bg-background py-8">

@@ -1,30 +1,13 @@
 "use client";
 
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import {
-  auth,
-  db,
-  isFirebaseConfigured,
-  googleProvider,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signOut as firebaseSignOut,
-  sendPasswordResetEmail,
-  signInWithPopup,
-  doc,
-  getDoc,
-  setDoc,
-  serverTimestamp,
-  type User,
-} from "./firebase";
-import { useAuthStore } from "./store";
-import { useAppStore } from "./store";
-import type { UserProfile } from "./types";
-import { getFirebaseErrorMessage } from "./firebase-error-message";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import { isSupabaseConfigured, supabase } from "./supabase";
+import { useAuthStore, useAppStore } from "./store";
+import type { AppAuthUser, UserProfile } from "./types";
 
 interface AuthContextType {
-  user: User | null;
+  user: AppAuthUser | null;
   profile: UserProfile | null;
   loading: boolean;
   isConfigured: boolean;
@@ -33,26 +16,31 @@ interface AuthContextType {
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  updatePassword: (password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
-function buildFallbackProfile(firebaseUser: User): UserProfile | null {
-  if (!firebaseUser.email) {
-    return null;
-  }
+const toAppUser = (user: SupabaseUser): AppAuthUser => ({
+  uid: user.id,
+  email: user.email ?? null,
+  displayName: user.user_metadata.full_name ?? user.user_metadata.name ?? null,
+  photoURL: user.user_metadata.avatar_url ?? null,
+});
 
+const toProfile = (user: SupabaseUser): UserProfile | null => {
+  if (!user.email) return null;
   return {
-    uid: firebaseUser.uid,
-    fullName: firebaseUser.displayName || "Gamer",
-    email: firebaseUser.email,
-    avatarUrl: firebaseUser.photoURL || undefined,
-    photoURL: firebaseUser.photoURL || undefined,
+    uid: user.id,
+    fullName: user.user_metadata.full_name ?? user.user_metadata.name ?? "Gamer",
+    email: user.email,
+    avatarUrl: user.user_metadata.avatar_url,
+    photoURL: user.user_metadata.avatar_url,
     isPremium: false,
-    createdAt: serverTimestamp() as unknown as UserProfile["createdAt"],
-    updatedAt: serverTimestamp() as unknown as UserProfile["updatedAt"],
+    createdAt: user.created_at as unknown as UserProfile["createdAt"],
+    updatedAt: user.updated_at as unknown as UserProfile["updatedAt"],
   };
-}
+};
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { user, profile, loading, setUser, setProfile, setLoading, logout } = useAuthStore();
@@ -60,155 +48,97 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateUserProfile = useAppStore((state) => state.updateUserProfile);
 
   useEffect(() => {
-    if (!isFirebaseConfigured || !auth) {
+    if (!supabase) {
       setLoading(false);
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        setUser(firebaseUser);
-        initializeUser(firebaseUser.uid, firebaseUser.email, firebaseUser.displayName);
-        const fallbackProfile = buildFallbackProfile(firebaseUser);
-        if (fallbackProfile) {
-          setProfile(fallbackProfile);
-        }
-        updateUserProfile(firebaseUser.uid, {
-          fullName: firebaseUser.displayName || "Player One",
-          email: firebaseUser.email || "",
-          avatarUrl: firebaseUser.photoURL || "",
-        });
-        setLoading(false);
-        // Fetch user profile from Firestore
-        if (db) {
-          try {
-            const profileDoc = await getDoc(doc(db, "users", firebaseUser.uid));
-            if (profileDoc.exists()) {
-              const storedProfile = profileDoc.data() as UserProfile;
-              setProfile(storedProfile);
-              updateUserProfile(firebaseUser.uid, {
-                fullName: storedProfile.fullName || firebaseUser.displayName || "Player One",
-                email: storedProfile.email || firebaseUser.email || "",
-                avatarUrl: storedProfile.avatarUrl || storedProfile.photoURL || firebaseUser.photoURL || "",
-                phone: storedProfile.phone || "",
-                city: storedProfile.city || "Surat",
-                bio: storedProfile.bio || "Competitive player, community regular, and always up for the next session.",
-                favoriteGames: storedProfile.interests || ["Valorant", "CS2"],
-              });
-            } else {
-              // Create profile if it doesn't exist (e.g., for Google sign-in)
-              const newProfile: Omit<UserProfile, "createdAt" | "updatedAt"> & {
-                createdAt: ReturnType<typeof serverTimestamp>;
-                updatedAt: ReturnType<typeof serverTimestamp>;
-              } = {
-                uid: firebaseUser.uid,
-                fullName: firebaseUser.displayName || "Gamer",
-                email: firebaseUser.email!,
-                photoURL: firebaseUser.photoURL || undefined,
-                isPremium: false,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              };
-              await setDoc(doc(db, "users", firebaseUser.uid), newProfile);
-              setProfile(newProfile as unknown as UserProfile);
-              updateUserProfile(firebaseUser.uid, {
-                fullName: firebaseUser.displayName || "Player One",
-                email: firebaseUser.email || "",
-                avatarUrl: firebaseUser.photoURL || "",
-              });
-            }
-          } catch (error) {
-            const message = getFirebaseErrorMessage(
-              error,
-              "Profile sync is temporarily unavailable. Using local account data."
-            );
-
-            if ((error as { code?: string } | undefined)?.code !== "unavailable") {
-              console.warn("Profile sync fallback:", message);
-            }
-          }
-        }
-      } else {
+    let active = true;
+    const syncUser = (authUser: SupabaseUser | null) => {
+      if (!active) return;
+      if (!authUser) {
         logout();
         setLoading(false);
+        return;
       }
-    });
+      const appUser = toAppUser(authUser);
+      setUser(appUser);
+      setProfile(toProfile(authUser));
+      initializeUser(appUser.uid, appUser.email, appUser.displayName);
+      updateUserProfile(appUser.uid, {
+        fullName: appUser.displayName || "Player One",
+        email: appUser.email || "",
+        avatarUrl: appUser.photoURL || "",
+      });
+      setLoading(false);
+    };
 
-    return () => unsubscribe();
+    void supabase.auth.getUser().then(({ data, error }) => {
+      if (error) console.error("Supabase session lookup failed:", error.message);
+      syncUser(data.user);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncUser(session?.user ?? null);
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, [setUser, setProfile, setLoading, logout, initializeUser, updateUserProfile]);
 
+  const requireSupabase = () => {
+    if (!supabase) throw new Error("Supabase is not configured. Add the project URL and publishable key.");
+    return supabase;
+  };
+
   const signIn = async (email: string, password: string) => {
-    if (!isFirebaseConfigured || !auth) {
-      throw new Error("Firebase is not configured");
-    }
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    const client = requireSupabase();
+    const { error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw error;
   };
 
   const signUp = async (email: string, password: string, fullName: string) => {
-    if (!isFirebaseConfigured || !auth || !db) {
-      throw new Error("Firebase is not configured");
-    }
-    const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    const { uid, email: userEmail } = userCredential.user;
-
-    // Create user profile in Firestore
-    const userProfile: Omit<UserProfile, "createdAt" | "updatedAt"> & {
-      createdAt: ReturnType<typeof serverTimestamp>;
-      updatedAt: ReturnType<typeof serverTimestamp>;
-    } = {
-      uid,
-      fullName,
-      email: userEmail!,
-      isPremium: false,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    try {
-      await setDoc(doc(db, "users", uid), userProfile);
-    } catch (error) {
-      // Do not block signup if profile write fails due Firestore rules/config.
-      console.error("Error saving user profile:", error);
-    }
+    const client = requireSupabase();
+    const { error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/login` },
+    });
+    if (error) throw error;
   };
 
   const signInWithGoogle = async () => {
-    if (!isFirebaseConfigured || !auth) {
-      throw new Error("Firebase is not configured");
-    }
-    await signInWithPopup(auth, googleProvider);
+    const client = requireSupabase();
+    const { error } = await client.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: `${window.location.origin}/` },
+    });
+    if (error) throw error;
   };
 
   const signOut = async () => {
-    if (!isFirebaseConfigured || !auth) {
-      logout();
-      return;
-    }
-    await firebaseSignOut(auth);
+    const client = requireSupabase();
+    const { error } = await client.auth.signOut();
+    if (error) throw error;
     logout();
   };
 
   const resetPassword = async (email: string) => {
-    if (!isFirebaseConfigured || !auth) {
-      throw new Error("Firebase is not configured");
-    }
-    await sendPasswordResetEmail(auth, email);
+    const client = requireSupabase();
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (error) throw error;
+  };
+
+  const updatePassword = async (password: string) => {
+    const client = requireSupabase();
+    const { error } = await client.auth.updateUser({ password });
+    if (error) throw error;
   };
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        profile,
-        loading,
-        isConfigured: isFirebaseConfigured,
-        signIn,
-        signUp,
-        signInWithGoogle,
-        signOut,
-        resetPassword,
-      }}
-    >
+    <AuthContext.Provider value={{ user, profile, loading, isConfigured: isSupabaseConfigured, signIn, signUp, signInWithGoogle, signOut, resetPassword, updatePassword }}>
       {children}
     </AuthContext.Provider>
   );
@@ -216,8 +146,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
+  if (!context) throw new Error("useAuth must be used within an AuthProvider");
   return context;
 }
