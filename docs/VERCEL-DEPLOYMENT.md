@@ -8,7 +8,7 @@ Deploy the existing Next.js app as one Vercel project from the repository root. 
 
 Set each variable in Vercel Project Settings → Environment Variables, separately for Development, Preview, and Production. Start with the names in `.env.example`. Add only the Razorpay test key pair to Preview while integration is being validated. `RAZORPAY_KEY_SECRET`, Supabase server secrets, database URLs, webhook secrets, and cron secrets must remain server-only. Never add secret values to `NEXT_PUBLIC_*` variables or commit `.env.local`.
 
-Supabase Auth reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The current app does not contain Supabase database migrations or a NestJS API deployment target.
+Supabase Auth reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The core database migration is in `supabase/migrations`; follow [Database setup](DATABASE-SETUP.md) to apply it. The current app has not yet wired booking and payment pages to those database tables, and there is no NestJS API deployment target.
 
 ## Supabase and payments
 

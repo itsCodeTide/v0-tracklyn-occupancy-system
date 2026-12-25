@@ -20,9 +20,9 @@ Import this repository as a Vercel project with the repository root as its Root 
 
 ## Current implementation boundary
 
-This repository is still a frontend prototype, not the full SaaS in the product brief. Supabase Auth/Postgres, Prisma, NestJS, persistent server-side booking holds, database overlap constraints, webhook processing, refunds, QR check-in, owner/admin RBAC, and Vercel Cron handlers have not yet been implemented. The current catalog and booking records are not authoritative shared database records. Do not treat a Razorpay callback in this prototype as a production booking confirmation.
+This repository is still a frontend prototype, not the full SaaS in the product brief. Supabase Auth is integrated and a Supabase SQL migration now defines protected user/venue data and booking/payment tables, but the migration has not been applied and the app has not yet switched its booking pages to those tables. NestJS, payment webhooks, refunds, QR check-in, complete owner/admin workflows, and Vercel Cron handlers remain pending. The current catalog and booking records are not authoritative shared database records. Do not treat a Razorpay callback in this prototype as a production booking confirmation.
 
-Supabase Auth is integrated in the current frontend. Supabase Postgres persistence, Prisma migrations, and server-side role authorization are still pending. The API routes in `app/api` deploy as Next.js Vercel Functions; there is no separate NestJS API project in this repository today.
+Supabase Auth is integrated in the current frontend. Apply the SQL migration using [Database setup](docs/DATABASE-SETUP.md). The API routes in `app/api` deploy as Next.js Vercel Functions; there is no separate NestJS API project in this repository today.
 
 ## Commands
 
@@ -32,4 +32,4 @@ npm run build
 npm run lint
 ```
 
-`npm run lint` currently needs an ESLint package and configuration. Confirm build and type-check results in the target environment before release.
+Run `npx tsc --noEmit` for a standalone type check. Confirm payment and database workflows against Supabase and Razorpay test mode before release.
