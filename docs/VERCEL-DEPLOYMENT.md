@@ -8,9 +8,9 @@
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `SUPABASE_SECRET_KEY` (server-only, newly rotated because the previous value was pasted in chat)
-   - `NEXT_PUBLIC_APP_URL` set to `https://v0-tracklyn-occupancy-system-five.vercel.app`
+   - `NEXT_PUBLIC_APP_URL` set to the production domain configured for this Vercel project (use that same domain in Supabase Auth redirect settings)
 4. Apply all SQL migrations using [Database setup](DATABASE-SETUP.md).
-5. Set the Supabase Auth Site URL to `https://v0-tracklyn-occupancy-system-five.vercel.app` and add `https://v0-tracklyn-occupancy-system-five.vercel.app/**` to Redirect URLs. Configure Google under Supabase Auth Providers as explained in [Authentication and RBAC](AUTHENTICATION-RBAC.md).
+5. Set the Supabase Auth Site URL to your production domain and add `https://<your-production-domain>/**` to Redirect URLs. Configure Google under Supabase Auth Providers as explained in [Authentication and RBAC](AUTHENTICATION-RBAC.md).
 6. Deploy. If the old Clerk `Missing secretKey` error remains, confirm this deployment is from `version-2` and Root Directory `.`, then redeploy with **Clear Build Cache** enabled. This source has no Clerk dependency or middleware.
 
 ### Check that the live domain is serving this branch
@@ -19,7 +19,9 @@ The current source build contains `/admin`, `/api/cafes`, and `/auth/callback`. 
 
 ## Payments
 
-For Razorpay test mode, configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `NEXT_PUBLIC_RAZORPAY_KEY_ID`. Keep `RAZORPAY_KEY_SECRET` server-only. Test that payment orders and captures update bookings in Supabase before adding live keys. Razorpay credentials are the only payment provider API credentials needed for current checkout.
+For Razorpay test mode, configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `NEXT_PUBLIC_RAZORPAY_KEY_ID`. Keep both secrets server-only. `NEXT_PUBLIC_COMPANY_NAME` is optional. The public and server key IDs must match. Payment amounts come from the database; the browser cannot choose a price. Successful checkout verification and signed Razorpay webhooks reconcile payment state idempotently. Authorized payments are captured by the server before bookings are confirmed.
+
+In Razorpay Dashboard, configure a webhook to `https://<your-production-domain>/api/payments/webhook` and subscribe to `payment.authorized`, `payment.captured`, `payment.failed`, and `order.paid`. Copy that webhook's secret into `RAZORPAY_WEBHOOK_SECRET`. Configure the test-mode webhook separately from the live-mode webhook. Verify the complete test flow with Razorpay test credentials before switching to live keys.
 
 ## Redis
 

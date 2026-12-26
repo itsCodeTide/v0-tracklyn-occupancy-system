@@ -36,14 +36,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Payment order does not match this account." }, { status: 403 });
     }
 
-    let booking: { id: string; total_amount_minor: number; customer_id: string } | null = null;
+    let orderOwnerValid = false;
     if (typeof order.notes?.bookingId === "string") {
       const userClient = createUserServerClient(request);
       const { data, error } = await userClient.from("bookings").select("id,total_amount_minor,customer_id").eq("id", order.notes.bookingId).maybeSingle();
       if (error || !data || data.customer_id !== user.id || Number(data.total_amount_minor) !== order.amount) {
         return NextResponse.json({ error: "Booking does not match this payment." }, { status: 403 });
       }
-      booking = data;
+      orderOwnerValid = true;
+    } else if (typeof order.notes?.bookingGroupId === "string") {
+      const userClient = createUserServerClient(request);
+      const { data, error } = await userClient.from("booking_groups").select("id,total_amount_minor,customer_id").eq("id", order.notes.bookingGroupId).maybeSingle();
+      if (error || !data || data.customer_id !== user.id || Number(data.total_amount_minor) !== order.amount) {
+        return NextResponse.json({ error: "Seat booking group does not match this payment." }, { status: 403 });
+      }
+      orderOwnerValid = true;
+    }
+    if (!orderOwnerValid) {
+      return NextResponse.json({ error: "This payment order is not attached to a saved booking." }, { status: 409 });
     }
 
     const paymentResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}`, { headers: { Authorization: authorization }, cache: "no-store" });
@@ -72,20 +82,29 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Payment has not been captured. The booking is not confirmed." }, { status: 409 });
     }
 
-    if (booking) {
+    {
       const payloadHash = crypto.createHash("sha256").update(JSON.stringify({ razorpay_order_id, razorpay_payment_id, amount: payment.amount })).digest("hex");
       const service = createServiceClient();
-      const { error } = await service.rpc("record_verified_razorpay_payment", {
-        p_booking: booking.id,
+      const { error } = await service.rpc("record_razorpay_payment_event", {
         p_order: razorpay_order_id,
         p_payment: razorpay_payment_id,
         p_amount: payment.amount,
+        p_payment_status: "CAPTURED",
         p_event: `checkout.verify.${razorpay_payment_id}`,
         p_sha256: payloadHash,
+        p_failure_code: null,
       });
       if (error) return NextResponse.json({ error: error.message }, { status: 409 });
-      try { await writeAdminEvent(service, user.id, "payment.captured", booking.id, { provider: "RAZORPAY", paymentId: razorpay_payment_id, amountMinor: payment.amount }); }
-      catch (error) { console.error("Payment event could not be queued after booking confirmation.", error); }
+      const bookingGroupId = typeof order.notes?.bookingGroupId === "string" ? order.notes.bookingGroupId : null;
+      const bookingId = typeof order.notes?.bookingId === "string" ? order.notes.bookingId : null;
+      try { await writeAdminEvent(service, user.id, "payment.captured", bookingGroupId ?? bookingId ?? razorpay_order_id, { provider: "RAZORPAY", paymentId: razorpay_payment_id, amountMinor: payment.amount }); }
+      catch (error) { console.error("Payment event could not be queued after booking reconciliation.", error); }
+      if (bookingGroupId) {
+        const { data: bookingGroup } = await service.from("booking_groups").select("status,payment_status").eq("id", bookingGroupId).maybeSingle();
+        if (bookingGroup?.payment_status === "REFUND_PENDING") {
+          return NextResponse.json({ success: true, transactionRef: razorpay_payment_id, providerOrderId: razorpay_order_id, amountPaise: payment.amount, bookingStatus: "REFUND_PENDING", message: "Payment captured after the seat hold expired. A refund review has been opened." });
+        }
+      }
     }
 
     return NextResponse.json({ success: true, transactionRef: razorpay_payment_id, providerOrderId: razorpay_order_id, amountPaise: payment.amount, status: payment.status });

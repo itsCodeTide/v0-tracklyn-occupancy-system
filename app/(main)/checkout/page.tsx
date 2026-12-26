@@ -507,7 +507,7 @@ function CheckoutContent() {
     }
   };
 
-  const handlePayment = async () => {
+  const handlePayment = () => {
     if (!user) {
       router.push("/login");
       return;
@@ -519,30 +519,10 @@ function CheckoutContent() {
       return;
     }
 
-    if (paymentMethod === "upi" && !upiId && !liveGatewayReady) {
-      toast.message("Demo mode is active. Live UPI validation will work after Razorpay setup.");
-    }
-
-    if (!validatePaymentDetails()) {
-      return;
-    }
-
-    if (!seatsStillAvailable()) {
-      toast.error("Those seats are no longer available. Please review your booking again.");
-      return;
-    }
-
-    if (!liveGatewayReady) {
-      toast.error("Payments are not configured yet. Add the Razorpay test keys to enable checkout.");
-      return;
-    }
-
-    if (paymentMethod === "qr") {
-      toast.error("QR payment is unavailable until a payment provider is configured.");
-      return;
-    }
-
-    await handleLivePayment();
+    // This legacy catalog checkout has no database-backed reservation. Never
+    // call Razorpay or write a local-only "paid" booking from this screen.
+    toast.error("Choose seats and a time on a gaming zone page to make a real booking.");
+    router.push(currentItem.type === "gamingzone" ? `/gamingzone/${currentItem.id}` : "/gamingzone");
   };
 
   if (!currentItem) {

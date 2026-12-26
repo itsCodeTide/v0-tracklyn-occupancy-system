@@ -22,6 +22,8 @@ import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 
 type SavedBooking = { id: string; reference: string; starts_at: string; ends_at: string; status: string; payment_status: string; total_amount_minor: number; venues: { name: string; city: string } | null; gaming_stations: { name: string; station_code: string; category: string } | null };
+type SavedBookingGroup = { id: string; reference: string; starts_at: string; ends_at: string; status: string; payment_status: string; total_amount_minor: number; bookings: { gaming_stations: { station_code: string; name: string } | null }[]; payments: { provider_payment_id: string | null; provider_order_id: string; status: string; captured_at: string | null; amount_minor: number }[] };
+declare global { interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void }; } }
 
 export default function BookingsPage() {
   const { user } = useAuth();
@@ -32,7 +34,9 @@ export default function BookingsPage() {
   const allPayments = useAppStore((state) => state.payments);
   const updateBookingStatus = useAppStore((state) => state.updateBookingStatus);
   const [savedBookings, setSavedBookings] = useState<SavedBooking[]>([]);
+  const [savedGroups, setSavedGroups] = useState<SavedBookingGroup[]>([]);
   const [savedBookingError, setSavedBookingError] = useState("");
+  const [paymentMessage, setPaymentMessage] = useState("");
   useEffect(() => {
     if (!user || !supabase) return;
     let active = true;
@@ -42,10 +46,40 @@ export default function BookingsPage() {
       const result = await response.json();
       if (!active) return;
       if (!response.ok) setSavedBookingError(result.error || "Could not load saved bookings.");
-      else setSavedBookings(result.bookings);
+      else { setSavedBookings(result.bookings); setSavedGroups(result.bookingGroups ?? []); }
     }).catch(() => { if (active) setSavedBookingError("Could not load saved bookings."); });
     return () => { active = false; };
   }, [user]);
+
+  const retryPayment = async (group: SavedBookingGroup) => {
+    if (!supabase) return;
+    setPaymentMessage("");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Your session expired. Sign in again.");
+      const response = await fetch("/api/payments/retry", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ bookingGroupId: group.id, idempotencyKey: crypto.randomUUID() }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not retry payment.");
+      if (!window.Razorpay) {
+        await new Promise<void>((resolve, reject) => {
+          const script = document.createElement("script"); script.src = "https://checkout.razorpay.com/v1/checkout.js"; script.async = true;
+          script.onload = () => window.Razorpay ? resolve() : reject(new Error("Razorpay Checkout did not initialize."));
+          script.onerror = () => reject(new Error("Could not load Razorpay Checkout."));
+          document.body.appendChild(script);
+        });
+      }
+      if (!window.Razorpay) throw new Error("Razorpay Checkout did not initialize.");
+      new window.Razorpay({ key: result.publicConfig.keyId, order_id: result.order.id, amount: result.order.amount, currency: result.order.currency, name: result.publicConfig.companyName, description: `Booking ${group.reference}`, prefill: { email: user?.email ?? "" }, theme: { color: "#16a34a" }, handler: async (payment: Record<string, string>) => {
+        const verifiedResponse = await fetch("/api/payments/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(payment) });
+        const verified = await verifiedResponse.json();
+        if (!verifiedResponse.ok) { setPaymentMessage(verified.error || "Payment verification failed."); return; }
+        setPaymentMessage(verified.message || "Payment verified and booking confirmed.");
+        const freshResponse = await fetch("/api/bookings", { headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store" });
+        const fresh = await freshResponse.json();
+        if (freshResponse.ok) setSavedGroups(fresh.bookingGroups ?? []);
+      }, modal: { ondismiss: () => setPaymentMessage("Checkout closed. Your seat hold remains active until its expiry time.") } }).open();
+    } catch (error) { setPaymentMessage(error instanceof Error ? error.message : "Could not retry payment."); }
+  };
 
   if (!user) {
     return (
@@ -80,7 +114,7 @@ export default function BookingsPage() {
           <Card className="border-border/60 bg-card/80">
             <CardContent className="p-5">
               <p className="text-sm text-muted-foreground">Total bookings</p>
-              <p className="mt-2 text-2xl font-bold">{bookings.length + savedBookings.length}</p>
+              <p className="mt-2 text-2xl font-bold">{bookings.length + savedBookings.length + savedGroups.length}</p>
             </CardContent>
           </Card>
           <Card className="border-border/60 bg-card/80">
@@ -134,7 +168,9 @@ export default function BookingsPage() {
         </Card>
 
         <div className="mt-6 space-y-4">
+          {paymentMessage && <Card className="border-primary/40"><CardContent className="p-4 text-sm">{paymentMessage}</CardContent></Card>}
           {savedBookingError && <Card className="border-destructive/40"><CardContent className="p-4 text-sm text-destructive">{savedBookingError}</CardContent></Card>}
+          {savedGroups.map((group) => <Card key={group.id} className="border-primary/30 bg-card/80"><CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-semibold">Gaming zone booking</h3><Badge variant="outline">{group.reference}</Badge><Badge>{group.status.replaceAll("_", " ")}</Badge><Badge variant="outline">Payment {group.payment_status.toLowerCase().replaceAll("_", " ")}</Badge></div><p className="mt-2 text-sm text-muted-foreground">Seats: {group.bookings.map((booking) => booking.gaming_stations?.station_code ?? "Seat").join(", ")}</p><p className="mt-1 text-sm text-muted-foreground">{new Date(group.starts_at).toLocaleString()} – {new Date(group.ends_at).toLocaleTimeString()}</p>{group.payments.map((payment) => <p key={payment.provider_order_id} className="mt-1 break-all text-xs text-muted-foreground">{payment.status} · {payment.provider_payment_id ? `Payment ${payment.provider_payment_id}` : `Order ${payment.provider_order_id}`}</p>)}</div><div className="flex items-center gap-3"><strong>{formatCurrency(Number(group.total_amount_minor) / 100)}</strong>{group.status === "PENDING_PAYMENT" && <Button onClick={() => void retryPayment(group)}>Retry payment</Button>}</div></CardContent></Card>)}
           {savedBookings.map((booking) => <Card key={booking.id} className="border-primary/30 bg-card/80"><CardContent className="p-5"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-semibold">{booking.venues?.name ?? "Gaming zone"} · {booking.gaming_stations?.station_code ?? "Seat"}</h3><Badge variant="outline">{booking.reference}</Badge><Badge>{booking.status.replaceAll("_", " ")}</Badge><Badge variant="outline">Payment {booking.payment_status.toLowerCase().replaceAll("_", " ")}</Badge></div><p className="mt-2 text-sm text-muted-foreground">{new Date(booking.starts_at).toLocaleString()} – {new Date(booking.ends_at).toLocaleTimeString()} · {booking.venues?.city ?? ""}</p></div><p className="font-semibold">{formatCurrency(Number(booking.total_amount_minor) / 100)}</p></div></CardContent></Card>)}
           {filteredBookings.length === 0 ? (
             <Card className="border-border/60 bg-card/80">
