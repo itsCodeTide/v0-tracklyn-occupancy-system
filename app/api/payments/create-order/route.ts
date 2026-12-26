@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     const receipt = `trk_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
     const credentials = Buffer.from(
-      `${process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`
+      `${process.env.RAZORPAY_KEY_ID}:${process.env.RAZORPAY_KEY_SECRET}`
     ).toString("base64");
 
     const payload = {
