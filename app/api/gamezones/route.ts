@@ -24,6 +24,7 @@ export async function GET() {
       state: venue.state,
       timezone: venue.timezone,
       imagePath: images[0]?.storage_path ?? null,
+      imageUrl: images[0] ? client.storage.from("venue-images").getPublicUrl(images[0].storage_path).data.publicUrl : null,
       totalSeats: stations.length,
       onlineSeats: available.length,
       fromHourlyRateMinor: available.length ? Math.min(...available.map((station) => station.hourly_rate_minor)) : null,

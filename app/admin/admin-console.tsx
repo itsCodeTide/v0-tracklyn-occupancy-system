@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { Gamepad2, Monitor } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 
@@ -23,6 +24,8 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00" });
+  const [imageVenueId, setImageVenueId] = useState("");
+  const [venueImage, setVenueImage] = useState<File | null>(null);
   const [stationForm, setStationForm] = useState({ venueId: "", stationCode: "", name: "", category: "PC", hourlyRate: "", minDuration: "60", maxDuration: "480" });
   const [bookingForm, setBookingForm] = useState({ customerEmail: "", stationId: "", startsAt: "", endsAt: "" });
   const [inviteForm, setInviteForm] = useState({ email: "", fullName: "", role: "CUSTOMER" });
@@ -47,16 +50,35 @@ export default function AdminPage() {
     setBusy(true);
     setMessage("");
     try {
-      const [overview, venues, users, bookings, stations, cafes, cafeReservations] = await Promise.all([
-        api("/api/admin/overview"), api("/api/admin/venues"), api("/api/admin/users"), api("/api/admin/bookings"), api("/api/admin/stations"), api("/api/admin/cafes"), api("/api/admin/cafes/reservations"),
-      ]);
-      setData({ overview, venues: venues.venues, users: users.users, bookings: bookings.bookings, stations: stations.stations, cafes: cafes.cafes, cafeReservations: cafeReservations.reservations });
+      const result = await api("/api/admin/overview");
+      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations });
+      setImageVenueId((current) => current || result.venuesList[0]?.id || "");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load admin data.");
     } finally {
       setBusy(false);
     }
   }, [api]);
+
+  const uploadVenueImage = async () => {
+    if (!imageVenueId || !venueImage) { setMessage("Choose a game zone and an image first."); return; }
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+      if (!session?.access_token) throw new Error("Your session expired. Sign in again.");
+      const form = new FormData();
+      form.set("venueId", imageVenueId);
+      form.set("image", venueImage);
+      const response = await fetch("/api/admin/venues/image", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` }, body: form });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Image upload failed.");
+      setVenueImage(null);
+      setMessage("Game zone image saved and visible to customers.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Image upload failed.");
+    } finally { setBusy(false); }
+  };
 
   useEffect(() => {
     if (profile?.role === "SUPER_ADMIN" && profile.accountStatus === "ACTIVE") void load();
@@ -113,6 +135,7 @@ export default function AdminPage() {
     ["Bookings", data.overview?.bookings ?? 0],
     ["Captured payments", data.overview?.capturedPayments ?? 0],
   ] as const;
+  const bookableStations = data.stations.filter((station) => station.status === "AVAILABLE" && data.venues.some((venue) => venue.id === station.venue_id && venue.status === "PUBLISHED" && venue.approval_status === "APPROVED"));
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8">
@@ -141,6 +164,15 @@ export default function AdminPage() {
       </section>
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
+        <div><h2 className="text-xl font-semibold">Game zone cover image</h2><p className="text-sm text-muted-foreground">Upload a JPG, PNG, or WebP image up to 5 MB. The selected game zone image appears in Explore and its booking page.</p></div>
+        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <label className="grid gap-1 text-sm">Game zone<select value={imageVenueId} onChange={(event) => setImageVenueId(event.target.value)} className="min-h-11 rounded border bg-background px-3 py-2"><option value="">Choose game zone</option>{data.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label>
+          <label className="grid gap-1 text-sm">Cover image<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setVenueImage(event.target.files?.[0] ?? null)} className="min-h-11 rounded border bg-background px-3 py-2 text-sm file:mr-3 file:cursor-pointer" /></label>
+          <button type="button" onClick={() => void uploadVenueImage()} disabled={busy || !imageVenueId || !venueImage} className="min-h-11 cursor-pointer rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : "Save image"}</button>
+        </div>
+      </section>
+
+      <section className="space-y-4 rounded-xl border bg-card p-5">
         <div><h2 className="text-xl font-semibold">Seats and stations</h2><p className="text-sm text-muted-foreground">Each seat is a station record. New seats are available and become occupied only when a booking reserves a time.</p></div>
         <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/stations", { venueId: stationForm.venueId, stationCode: stationForm.stationCode, name: stationForm.name, category: stationForm.category, hourlyRateMinor: Math.round(Number(stationForm.hourlyRate) * 100), minDurationMinutes: Number(stationForm.minDuration), maxDurationMinutes: Number(stationForm.maxDuration) }, "Seat added and available for booking."); }}>
           <select required value={stationForm.venueId} onChange={(event) => setStationForm({ ...stationForm, venueId: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="">Choose game zone</option>{data.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select>
@@ -159,6 +191,7 @@ export default function AdminPage() {
         <div><h2 className="text-xl font-semibold">Reserve a seat for a customer</h2><p className="text-sm text-muted-foreground">This creates a confirmed reservation with payment pending. It does not claim that money was collected.</p></div>
         <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/bookings/create", { customerEmail: bookingForm.customerEmail, stationId: bookingForm.stationId, startsAt: new Date(bookingForm.startsAt).toISOString(), endsAt: new Date(bookingForm.endsAt).toISOString() }, "Reservation created. Payment remains pending."); }}>
           <input required type="email" placeholder="Customer account email" value={bookingForm.customerEmail} onChange={(event) => setBookingForm({ ...bookingForm, customerEmail: event.target.value })} className="rounded border bg-background px-3 py-2" />
+          <div className="grid gap-2 sm:col-span-2 lg:col-span-5 sm:grid-cols-2 lg:grid-cols-3">{bookableStations.map((station) => <button type="button" key={station.id} aria-pressed={bookingForm.stationId === station.id} onClick={() => setBookingForm({ ...bookingForm, stationId: station.id })} className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-lg border p-3 text-left hover:border-primary ${bookingForm.stationId === station.id ? "border-primary bg-primary/10 ring-2 ring-primary/30" : "bg-background"}`}><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">{station.category === "PC" ? <Monitor aria-hidden="true" className="h-5 w-5" /> : <Gamepad2 aria-hidden="true" className="h-5 w-5" />}</span><span className="min-w-0 flex-1"><strong className="block truncate">{data.venues.find((venue) => venue.id === station.venue_id)?.name}</strong><span className="text-xs text-muted-foreground">{station.name} · {station.station_code} · {money(Number(station.hourly_rate_minor))}/hr</span></span><span className="text-xs text-emerald-600">Available</span></button>)}{bookableStations.length === 0 && <p className="text-sm text-muted-foreground">No published seats are configured yet.</p>}</div>
           <select required value={bookingForm.stationId} onChange={(event) => setBookingForm({ ...bookingForm, stationId: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="">Choose seat</option>{data.stations.filter((station) => station.status === "AVAILABLE" && data.venues.some((venue) => venue.id === station.venue_id && venue.status === "PUBLISHED" && venue.approval_status === "APPROVED")).map((station) => <option key={station.id} value={station.id}>{data.venues.find((venue) => venue.id === station.venue_id)?.name} · {station.station_code}</option>)}</select>
           <input required type="datetime-local" value={bookingForm.startsAt} onChange={(event) => setBookingForm({ ...bookingForm, startsAt: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <input required type="datetime-local" value={bookingForm.endsAt} onChange={(event) => setBookingForm({ ...bookingForm, endsAt: event.target.value })} className="rounded border bg-background px-3 py-2" />

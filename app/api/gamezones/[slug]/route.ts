@@ -12,5 +12,5 @@ export async function GET(request: Request, context: { params: Promise<{ slug: s
     .eq("slug", slug).eq("status", "PUBLISHED").eq("approval_status", "APPROVED").maybeSingle();
   if (error || !venue) return NextResponse.json({ error: "Game zone not found." }, { status: 404 });
   const images = [...(venue.venue_images ?? [])].sort((a, b) => a.sort_order - b.sort_order);
-  return NextResponse.json({ gameZone: { ...venue, imagePath: images[0]?.storage_path ?? null } });
+  return NextResponse.json({ gameZone: { ...venue, imagePath: images[0]?.storage_path ?? null, imageUrl: images[0] ? client.storage.from("venue-images").getPublicUrl(images[0].storage_path).data.publicUrl : null } });
 }

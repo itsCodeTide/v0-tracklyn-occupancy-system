@@ -1,13 +1,15 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Check, Gamepad2, MapPin, Monitor, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 
 type Station = { id: string; name: string; station_code: string; category: string; hourly_rate_minor: number; min_duration_minutes: number; max_duration_minutes: number; status: string; available?: boolean };
-type GameZone = { id: string; name: string; slug: string; description: string; address_line: string; city: string; timezone: string; venue_operating_hours: { weekday: number; opens_at: string; closes_at: string; is_closed: boolean }[] };
+type GameZone = { id: string; name: string; slug: string; description: string; address_line: string; city: string; timezone: string; imageUrl: string | null; venue_operating_hours: { weekday: number; opens_at: string; closes_at: string; is_closed: boolean }[] };
 declare global { interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void }; } }
 
 const localInput = (date: Date) => { const offset = date.getTimezoneOffset() * 60000; return new Date(date.getTime() - offset).toISOString().slice(0, 16); };
@@ -27,15 +29,17 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
   const [message, setMessage] = useState("");
 
   useEffect(() => {
+    let active = true;
     fetch(`/api/gamezones/${encodeURIComponent(slug)}`, { cache: "no-store" }).then(async (response) => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Game zone not found.");
-      setZone(result.gameZone);
-    }).catch((error) => setMessage(error instanceof Error ? error.message : "Game zone not found.")).finally(() => setLoading(false));
+      if (active) setZone(result.gameZone);
+    }).catch((error) => { if (active) setMessage(error instanceof Error ? error.message : "Game zone not found."); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [slug]);
 
   useEffect(() => {
-    if (!zone || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) return;
+    if (!zone || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) { setStations([]); setSelectedStation(""); return; }
     const params = new URLSearchParams({ venueId: zone.id, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() });
     let active = true;
     const refreshAvailability = async () => {
@@ -46,9 +50,8 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
         if (!active) return;
         setStations(result.stations);
         setSelectedStation((current) => result.stations.some((station: Station) => station.id === current && station.available) ? current : "");
-      } catch (error) {
-        if (active) setMessage(error instanceof Error ? error.message : "Could not check seat availability.");
-      }
+        setMessage("");
+      } catch (error) { if (active) setMessage(error instanceof Error ? error.message : "Could not check seat availability."); }
     };
     void refreshAvailability();
     const interval = window.setInterval(() => void refreshAvailability(), 5000);
@@ -56,17 +59,21 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
     return () => { active = false; window.clearInterval(interval); window.removeEventListener("focus", refreshAvailability); };
   }, [zone, startsAt, endsAt]);
 
+  const chosen = stations.find((station) => station.id === selectedStation);
+  const durationMinutes = Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60000);
+  const validDuration = Boolean(chosen && durationMinutes >= chosen.min_duration_minutes && durationMinutes <= chosen.max_duration_minutes && durationMinutes % 30 === 0);
+  const estimatedTotal = useMemo(() => chosen && durationMinutes > 0 ? Math.ceil(Number(chosen.hourly_rate_minor) * durationMinutes / 60) : 0, [chosen, durationMinutes]);
+
   const reserve = async () => {
     setMessage("");
-    if (!user) { router.push("/login"); return; }
-    if (!selectedStation || !supabase) { setMessage("Choose an available seat first."); return; }
+    if (!user) { router.push(`/login?next=${encodeURIComponent(`/gamingzone/${slug}`)}`); return; }
+    if (!selectedStation || !validDuration || !supabase) { setMessage("Choose an available seat and a valid booking duration first."); return; }
     setBusy(true);
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error("Please sign in again.");
       const response = await fetch("/api/gamezones/reserve", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ stationId: selectedStation, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(), idempotencyKey: crypto.randomUUID() }),
       });
       const result = await response.json();
@@ -76,13 +83,9 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
       script.async = true;
       script.onload = () => {
         if (!window.Razorpay) { setMessage("Payment checkout did not load. Your temporary seat hold will expire automatically."); setBusy(false); return; }
-        const checkout = new window.Razorpay({
-          key: result.publicConfig.keyId,
-          order_id: result.order.id,
-          amount: result.order.amount,
-          currency: result.order.currency,
-          name: result.publicConfig.companyName,
-          description: `${zone?.name} seat ${result.bookingReference}`,
+        new window.Razorpay({
+          key: result.publicConfig.keyId, order_id: result.order.id, amount: result.order.amount, currency: result.order.currency,
+          name: result.publicConfig.companyName, description: `${zone?.name} seat ${result.bookingReference}`,
           handler: async (payment: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
             try {
               const verifyResponse = await fetch("/api/payments/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(payment) });
@@ -92,32 +95,30 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
             } catch (error) { setMessage(error instanceof Error ? error.message : "Payment confirmation failed."); }
             finally { setBusy(false); }
           },
-          modal: { ondismiss: () => setBusy(false) },
-          prefill: { email: user.email ?? "" },
-          theme: { color: "#16a34a" },
-        });
-        checkout.open();
+          modal: { ondismiss: () => setBusy(false) }, prefill: { email: user.email ?? "" }, theme: { color: "#16a34a" },
+        }).open();
       };
       script.onerror = () => { setMessage("Payment checkout could not load. Your temporary seat hold will expire automatically."); setBusy(false); };
       document.body.appendChild(script);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not reserve this seat.");
-      setBusy(false);
-    }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not reserve this seat."); setBusy(false); }
   };
 
   if (loading) return <main className="mx-auto max-w-5xl p-8">Loading game zone...</main>;
   if (!zone) return <main className="mx-auto max-w-3xl p-8"><h1 className="text-2xl font-semibold">Game zone not found</h1><Link className="mt-4 inline-block text-primary underline" href="/gamingzone">Browse game zones</Link></main>;
-  const chosen = stations.find((station) => station.id === selectedStation);
-  return <main className="mx-auto max-w-5xl space-y-6 px-4 py-10">
-    <Link href="/gamingzone" className="text-sm text-primary underline">All game zones</Link>
-    <header className="rounded-2xl border bg-card p-6"><p className="text-sm text-muted-foreground">{zone.city}{zone.address_line ? ` · ${zone.address_line}` : ""}</p><h1 className="mt-2 text-3xl font-bold">{zone.name}</h1><p className="mt-3 whitespace-pre-wrap text-muted-foreground">{zone.description || "Venue details are being added."}</p></header>
-    <section className="space-y-4 rounded-2xl border bg-card p-6"><div><h2 className="text-xl font-semibold">Choose a time</h2><p className="mt-1 text-sm text-muted-foreground">Availability is checked against saved reservations for this exact time range.</p></div>
-      <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Start<input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="rounded border bg-background px-3 py-2" /></label><label className="grid gap-1 text-sm">End<input required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="rounded border bg-background px-3 py-2" /></label></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{stations.map((station) => <button key={station.id} disabled={!station.available} onClick={() => setSelectedStation(station.id)} className={`rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-40 ${selectedStation === station.id ? "border-primary ring-2 ring-primary/30" : ""}`}><div className="flex justify-between gap-2"><strong>{station.name} ({station.station_code})</strong><span className="text-xs">{station.available ? "Available" : "Reserved"}</span></div><p className="mt-2 text-sm text-muted-foreground">{station.category} · {money(Number(station.hourly_rate_minor))}/hour</p></button>)}{stations.length === 0 && <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">No seats are configured for this venue yet.</p>}</div>
-      {chosen && <p className="text-sm">Estimated seat rate: <strong>{money(Number(chosen.hourly_rate_minor))} per hour</strong>. Final price is calculated by the server.</p>}
+  return <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:py-10">
+    <Link href="/gamingzone" className="inline-flex min-h-10 items-center text-sm text-primary underline">All game zones</Link>
+    <header className="overflow-hidden rounded-2xl border bg-card">
+      <div className="relative flex h-48 items-center justify-center bg-muted sm:h-64">{zone.imageUrl ? <Image src={zone.imageUrl} alt={`${zone.name} gaming zone`} fill sizes="100vw" className="object-cover" unoptimized /> : <Gamepad2 aria-hidden="true" className="pointer-events-none h-16 w-16 text-primary" />}</div>
+      <div className="p-5 sm:p-7"><p className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin aria-hidden="true" className="h-4 w-4" />{zone.city || "Location details pending"}{zone.address_line ? ` · ${zone.address_line}` : ""}</p><h1 className="mt-2 text-3xl font-bold">{zone.name}</h1><p className="mt-3 whitespace-pre-wrap text-muted-foreground">{zone.description || "Choose a real gaming station and reserve your time."}</p></div>
+    </header>
+    <section className="space-y-5 rounded-2xl border bg-card p-4 sm:p-6">
+      <div><h2 className="text-xl font-semibold">Choose a time and seat</h2><p className="mt-1 text-sm text-muted-foreground">Seat availability refreshes while you choose. A 10-minute hold is created before secure payment.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Start time<input required type="datetime-local" min={localInput(new Date(Date.now() + 5 * 60_000))} value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="min-h-11 rounded-lg border bg-background px-3 py-2" /></label><label className="grid gap-1 text-sm">End time<input required type="datetime-local" min={startsAt} value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="min-h-11 rounded-lg border bg-background px-3 py-2" /></label></div>
+      <div className="flex flex-wrap items-center gap-4 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><span className="flex items-center gap-1.5"><Gamepad2 className="h-4 w-4 text-primary" /> Available</span><span className="flex items-center gap-1.5"><Gamepad2 className="h-4 w-4 text-muted-foreground" /> Reserved</span><span className="flex items-center gap-1.5"><Check className="h-4 w-4 text-primary" /> Selected</span><span className="ml-auto flex items-center gap-1"><ShieldCheck className="h-4 w-4" /> Live availability</span></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{stations.map((station) => <button type="button" key={station.id} disabled={!station.available} aria-pressed={selectedStation === station.id} onClick={() => setSelectedStation(station.id)} className={`group min-h-28 cursor-pointer rounded-xl border p-4 text-left transition hover:border-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-45 ${selectedStation === station.id ? "border-primary bg-primary/10 ring-2 ring-primary/30" : "bg-background"}`}><div className="flex items-start justify-between gap-3"><span className={`flex h-11 w-11 items-center justify-center rounded-xl ${selectedStation === station.id ? "bg-primary text-primary-foreground" : "bg-muted text-primary"}`}>{station.category === "PC" ? <Monitor aria-hidden="true" className="h-5 w-5" /> : <Gamepad2 aria-hidden="true" className="h-5 w-5" />}</span><span className={`rounded-full px-2 py-1 text-xs ${station.available ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{station.available ? "Available" : "Reserved"}</span></div><div className="mt-3 flex items-end justify-between gap-2"><div><strong>{station.name}</strong><p className="text-xs text-muted-foreground">{station.station_code} · {station.category}</p></div><strong className="whitespace-nowrap text-sm">{money(Number(station.hourly_rate_minor))}<span className="font-normal text-muted-foreground">/hr</span></strong></div></button>)}{stations.length === 0 && <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">No seats are available for this time. Choose another time, or check back when this venue adds seats.</p>}</div>
+      {chosen && <div className="grid gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 sm:grid-cols-[1fr_auto] sm:items-center"><div><p className="font-semibold">{chosen.name} · {chosen.station_code}</p><p className="mt-1 text-sm text-muted-foreground">{durationMinutes} minutes · {money(Number(chosen.hourly_rate_minor))} per hour</p>{!validDuration && <p className="mt-1 text-sm text-destructive">Choose a duration from {chosen.min_duration_minutes} to {chosen.max_duration_minutes} minutes in 30-minute steps.</p>}</div><div className="text-left sm:text-right"><p className="text-xs text-muted-foreground">Estimated seat total</p><p className="text-2xl font-bold">{money(estimatedTotal)}</p></div></div>}
       {message && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">{message}</p>}
-      <button disabled={busy || !selectedStation} onClick={() => void reserve()} className="rounded-lg bg-primary px-5 py-3 font-medium text-primary-foreground disabled:opacity-50">{busy ? "Preparing secure checkout..." : user ? "Reserve and pay" : "Sign in to book"}</button>
+      <button type="button" disabled={busy || !chosen || !validDuration} onClick={() => void reserve()} className="min-h-12 w-full cursor-pointer rounded-lg bg-primary px-5 py-3 font-semibold text-primary-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">{busy ? "Preparing secure checkout…" : user ? "Reserve seat and pay" : "Sign in to book"}</button>
     </section>
   </main>;
 }
