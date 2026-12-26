@@ -132,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  const signUp = async (email: string, password: string, fullName: string, redirectPath = "/dashboard") => {
+  const signUp = async (email: string, password: string, fullName: string, redirectPath = "/gamingzone") => {
     const client = requireSupabase();
     const next = safeLocalPath(redirectPath);
     const { error } = await client.auth.signUp({
@@ -143,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  const signInWithGoogle = async (redirectPath = "/dashboard") => {
+  const signInWithGoogle = async (redirectPath = "/gamingzone") => {
     const client = requireSupabase();
     const next = safeLocalPath(redirectPath);
     const { error } = await client.auth.signInWithOAuth({

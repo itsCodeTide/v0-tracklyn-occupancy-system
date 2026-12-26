@@ -3,14 +3,19 @@
 ## Deploy the application
 
 1. Import the GitHub repository `itsCodeTide/v0-tracklyn-occupancy-system` in Vercel.
-2. Select branch `version-2`, Root Directory `.`, and the Next.js framework. `vercel.json` selects `npm ci` and `npm run build`.
+2. In **Settings > Git**, set Production Branch to `version-2` (or promote the `version-2` Preview deployment to the live domain). Use Root Directory `.` and the Next.js framework. `vercel.json` selects `npm ci` and `npm run build` and leaves Next.js route output detection enabled.
 3. In Vercel Project Settings > Environment Variables, add values separately to Development, Preview, and Production as needed:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - `SUPABASE_SECRET_KEY` (server-only, rotated)
+   - `SUPABASE_SECRET_KEY` (server-only, newly rotated because the previous value was pasted in chat)
+   - `NEXT_PUBLIC_APP_URL` set to `https://v0-tracklyn-occupancy-system-five.vercel.app`
 4. Apply all SQL migrations using [Database setup](DATABASE-SETUP.md).
-5. Set the Supabase Auth Site URL and redirect allow-list for the deployed app. Configure Google under Supabase Auth Providers as explained in [Authentication and RBAC](AUTHENTICATION-RBAC.md).
+5. Set the Supabase Auth Site URL to `https://v0-tracklyn-occupancy-system-five.vercel.app` and add `https://v0-tracklyn-occupancy-system-five.vercel.app/**` to Redirect URLs. Configure Google under Supabase Auth Providers as explained in [Authentication and RBAC](AUTHENTICATION-RBAC.md).
 6. Deploy. If the old Clerk `Missing secretKey` error remains, confirm this deployment is from `version-2` and Root Directory `.`, then redeploy with **Clear Build Cache** enabled. This source has no Clerk dependency or middleware.
+
+### Check that the live domain is serving this branch
+
+The current source build contains `/admin`, `/api/cafes`, and `/auth/callback`. If these paths return 404 on the live domain, Vercel is serving an older deployment or the wrong Git branch/root. Deploy commit `38fd1fc` or a later `version-2` commit and promote it to the live domain. Local production checks for `/admin`, `/cafe`, and `/login` return HTTP 200.
 
 ## Payments
 

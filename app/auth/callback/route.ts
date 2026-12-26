@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     const supabase = await createServerSupabaseClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) return NextResponse.redirect(new URL("/login?error=oauth_callback", request.url));
-    if (next === "/dashboard") {
+    if (next === "/dashboard" || next === "/gamingzone") {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         const { data: profile } = await supabase.from("profiles").select("role,account_status").eq("id", user.id).maybeSingle();

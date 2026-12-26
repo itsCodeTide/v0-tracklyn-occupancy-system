@@ -9,7 +9,7 @@ The app calls Supabase Auth's Google provider. The error `Unsupported provider: 
 3. In Supabase open **Authentication > Sign In / Providers > Google**. Copy the callback URL displayed there (typically `https://<project-ref>.supabase.co/auth/v1/callback`) into Google's authorized redirect URIs.
 4. Copy the Google client ID and client secret into the Supabase Google provider settings, turn **Enable Sign in with Google** on, and save.
 5. In Supabase **Authentication > URL Configuration**, set Site URL to the production origin. Add `http://localhost:3000/**`, the production callback `https://<your-domain>/auth/callback`, and a Vercel preview pattern such as `https://*-<team-slug>.vercel.app/**` to Redirect URLs.
-6. Try Google login again. If the same error persists, confirm Vercel's `NEXT_PUBLIC_SUPABASE_URL` points to this exact Supabase project.
+6. Try Google login again. Customers land on `/gamingzone`; super admins land on `/admin`. The callback preserves an allowed `next` path, such as `/cafe`. If the same provider error persists, confirm Vercel's `NEXT_PUBLIC_SUPABASE_URL` points to this exact Supabase project.
 
 Google credentials belong in Supabase's provider settings, not in browser environment variables. See [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) and [redirect allow-list details](https://supabase.com/docs/guides/auth/redirect-urls).
 
