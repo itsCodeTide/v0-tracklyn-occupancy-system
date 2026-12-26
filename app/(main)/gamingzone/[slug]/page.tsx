@@ -37,13 +37,24 @@ export default function GamingZoneDetailPage({ params }: { params: Promise<{ slu
   useEffect(() => {
     if (!zone || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) return;
     const params = new URLSearchParams({ venueId: zone.id, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() });
-    fetch(`/api/gamezones/availability?${params}`, { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not check seat availability.");
-      setStations(result.stations);
-      if (!result.stations.some((station: Station) => station.id === selectedStation && station.available)) setSelectedStation("");
-    }).catch((error) => setMessage(error instanceof Error ? error.message : "Could not check seat availability."));
-  }, [zone, startsAt, endsAt, selectedStation]);
+    let active = true;
+    const refreshAvailability = async () => {
+      try {
+        const response = await fetch(`/api/gamezones/availability?${params}`, { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Could not check seat availability.");
+        if (!active) return;
+        setStations(result.stations);
+        setSelectedStation((current) => result.stations.some((station: Station) => station.id === current && station.available) ? current : "");
+      } catch (error) {
+        if (active) setMessage(error instanceof Error ? error.message : "Could not check seat availability.");
+      }
+    };
+    void refreshAvailability();
+    const interval = window.setInterval(() => void refreshAvailability(), 5000);
+    window.addEventListener("focus", refreshAvailability);
+    return () => { active = false; window.clearInterval(interval); window.removeEventListener("focus", refreshAvailability); };
+  }, [zone, startsAt, endsAt]);
 
   const reserve = async () => {
     setMessage("");

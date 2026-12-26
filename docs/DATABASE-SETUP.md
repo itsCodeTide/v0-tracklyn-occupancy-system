@@ -2,7 +2,7 @@
 
 ## Apply all migrations
 
-The migration files in `supabase/migrations` create Auth-linked profiles, organizations, venues, operating hours, gaming stations/seats, bookings, payment records, reviews, notifications, audit history, the admin reservation function, and the integration outbox. There are no seeded venue, seat, user, or booking rows. Seat availability is time-dependent, and the database rejects overlapping reservations for the same station.
+The migration files in `supabase/migrations` create Auth-linked profiles, organizations, venues, operating hours, gaming stations/seats, bookings, payment records, reviews, notifications, audit history, the admin reservation function, integration outbox, cafe verification, cafe menus, and cafe visit reservations. There are no seeded venue, seat, user, booking, or cafe rows. Seat availability is time-dependent, and the database rejects overlapping reservations for the same station.
 
 From the repository root:
 
@@ -25,5 +25,6 @@ The CLI may ask for the database password from Supabase Project Settings > Datab
 - Razorpay payment/order functions are service-only. The app checks the provider signature and captured order before confirming a booking. A production webhook should also be configured for asynchronous reconciliation.
 - The payment table stores provider references and integer minor-unit amounts only. Never store card numbers, CVV, bank passwords, or provider secrets.
 - Kafka events are recorded in the service-only outbox before delivery. Redis is used for admin request limits when configured.
+- Cafe public reads expose only verified and published cafe details. Owner contact columns are not granted to public roles. Customers can read only their own saved cafe reservations.
 
-The registered venue and seat management and the customer gaming-zone booking screens use these tables. Other profile/preferences, event/tournament, cafe, notification, and legacy browser-only flows may still use local app state; this migration does not automatically import old browser-local data.
+The registered venue and seat management, customer gaming-zone booking, cafe directory, and cafe visit reservation screens use these tables. Other profile/preferences, event/tournament, notification, and legacy browser-only flows may still use local app state; this migration does not automatically import old browser-local data.

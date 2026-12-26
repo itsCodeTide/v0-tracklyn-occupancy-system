@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
+import { safeLocalPath } from "@/lib/auth-redirect";
 import { toast } from "sonner";
 
 const loginSchema = z.object({
@@ -41,7 +42,7 @@ export default function LoginPage() {
     try {
       await signIn(data.email, data.password);
       toast.success("Welcome back!");
-      router.push("/");
+      router.push(safeLocalPath(new URLSearchParams(window.location.search).get("next")));
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to sign in. Please try again.");
     } finally {
@@ -52,7 +53,8 @@ export default function LoginPage() {
   const handleGoogleSignIn = async () => {
     setIsGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      const next = safeLocalPath(new URLSearchParams(window.location.search).get("next"));
+      await signInWithGoogle(next);
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to sign in with Google.");
     } finally {
@@ -61,7 +63,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex">
+    <div className="flex min-h-dvh w-full flex-col overflow-hidden lg:flex-row">
       {/* Left Panel - Form */}
       <div className="flex flex-1 flex-col justify-center px-4 py-12 sm:px-6 lg:px-20 xl:px-24">
         <div className="mx-auto w-full max-w-sm">

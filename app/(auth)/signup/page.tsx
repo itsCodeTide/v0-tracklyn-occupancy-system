@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
+import { safeLocalPath } from "@/lib/auth-redirect";
 import { toast } from "sonner";
 
 const signupSchema = z
@@ -53,7 +54,8 @@ export default function SignupPage() {
   const onSubmit = async (data: SignupFormData) => {
     setIsLoading(true);
     try {
-      await signUp(data.email, data.password, data.fullName);
+      const next = safeLocalPath(new URLSearchParams(window.location.search).get("next"));
+      await signUp(data.email, data.password, data.fullName, next);
       toast.success("Account created. Check your email to verify it, then sign in.");
       router.push("/login");
     } catch (error: unknown) {
@@ -66,7 +68,8 @@ export default function SignupPage() {
   const handleGoogleSignIn = async () => {
     setIsGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      const next = safeLocalPath(new URLSearchParams(window.location.search).get("next"));
+      await signInWithGoogle(next);
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "Failed to sign in with Google.");
     } finally {
@@ -75,7 +78,7 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="min-h-screen flex">
+    <div className="flex min-h-dvh w-full flex-col overflow-hidden lg:flex-row">
       {/* Left Panel - Decorative */}
       <div className="hidden lg:flex lg:flex-1 lg:flex-col lg:justify-center lg:px-12 bg-gradient-gaming relative overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-primary/20 via-transparent to-transparent" />

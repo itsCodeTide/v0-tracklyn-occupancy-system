@@ -29,7 +29,9 @@ Verify exactly one row was updated. Sign out and back in to reload the role. The
 
 ## Admin operations
 
-Super admins can manage user roles and account status, register and approve game zones, add seats/stations, change seat price and maintenance status, and reserve a seat for an existing customer. New game zones start with no seats and no bookings. New seats start available. An admin-created reservation is confirmed but stays payment-pending; the system never labels an outside payment as captured. Customer seat bookings use a temporary database hold, an overlap constraint, Razorpay verification, and persisted booking records.
+Super admins can manage user roles and account status, invite users or another super admin by email, register and approve game zones, add seats/stations, change seat price and maintenance status, and reserve a seat for an existing customer. New game zones start with no seats and no bookings. New seats start available. An admin-created reservation is confirmed but stays payment-pending; the system never labels an outside payment as captured. Customer seat bookings use a temporary database hold, an overlap constraint, Razorpay verification, and persisted booking records. Seat availability refreshes in open browsers every five seconds.
+
+Admins can register cafes with owner contact details. A cafe stays private while pending. An admin must check the owner/business details and select **Verify and publish** before customers can see it or request a visit reservation. The app does not create fake cafe businesses or customer accounts.
 
 ## Environment variables
 
