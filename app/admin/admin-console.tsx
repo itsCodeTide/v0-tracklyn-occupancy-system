@@ -118,7 +118,7 @@ export default function AdminPage() {
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div><p className="text-sm font-semibold uppercase tracking-widest text-primary">Tracklyn</p><h1 className="mt-2 text-3xl font-bold">Admin console</h1><p className="mt-1 text-muted-foreground">User, venue, booking and payment oversight.</p></div>
-        <button onClick={() => void load()} disabled={busy} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">{busy ? "Loading…" : "Refresh"}</button>
+        <div className="flex flex-wrap gap-2"><Link href="/gamingzone" className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">Explore gaming zones</Link><Link href="/cafe" className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">Explore cafes</Link><button onClick={() => void load()} disabled={busy} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">{busy ? "Loading…" : "Refresh"}</button></div>
       </header>
       {message && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">{message}</div>}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -127,8 +127,8 @@ export default function AdminPage() {
       </section>
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Register a game zone</h2><p className="text-sm text-muted-foreground">New venues start as drafts with zero seats and zero bookings.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/venues", venueForm, "Game zone registered as draft."); }}>
+        <div><h2 className="text-xl font-semibold">Register a game zone</h2><p className="text-sm text-muted-foreground">Admin registered zones publish immediately and appear in Explore. Add real seats before customers can book.</p></div>
+        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/venues", venueForm, "Game zone published. Add real seats so customers can reserve it."); }}>
           <input required maxLength={160} placeholder="Game zone name" value={venueForm.name} onChange={(event) => setVenueForm({ ...venueForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <input placeholder="URL slug (optional)" value={venueForm.slug} onChange={(event) => setVenueForm({ ...venueForm, slug: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <input placeholder="City" value={venueForm.city} onChange={(event) => setVenueForm({ ...venueForm, city: event.target.value })} className="rounded border bg-background px-3 py-2" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 
@@ -11,13 +11,25 @@ export default function GamingZonePage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  useEffect(() => {
-    fetch("/api/gamezones", { cache: "no-store" }).then(async (response) => {
+  const loadZones = useCallback(async () => {
+    try {
+      const response = await fetch("/api/gamezones", { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Could not load game zones.");
       setZones(result.gameZones);
-    }).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load game zones.")).finally(() => setLoading(false));
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load game zones.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
+  useEffect(() => {
+    void loadZones();
+    const interval = window.setInterval(() => void loadZones(), 15000);
+    window.addEventListener("focus", loadZones);
+    return () => { window.clearInterval(interval); window.removeEventListener("focus", loadZones); };
+  }, [loadZones]);
   const filtered = useMemo(() => zones.filter((zone) => `${zone.name} ${zone.city} ${zone.description}`.toLowerCase().includes(query.toLowerCase())), [zones, query]);
   const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(minor / 100);
   return <main className="min-h-screen bg-background pb-20">

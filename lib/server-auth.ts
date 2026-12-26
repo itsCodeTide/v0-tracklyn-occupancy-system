@@ -22,7 +22,21 @@ export async function getAuthenticatedUser(request: Request) {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await client.auth.getUser(token);
-  return error ? null : data.user;
+  if (error || !data.user) return null;
+
+  // Account suspension must be enforced by server routes too; a client-side
+  // sign-out alone can be bypassed by calling APIs with an existing token.
+  const profileClient = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: profile, error: profileError } = await profileClient
+    .from("profiles")
+    .select("account_status")
+    .eq("id", data.user.id)
+    .maybeSingle();
+  if (profileError || !profile || profile.account_status !== "ACTIVE") return null;
+  return data.user;
 }
 
 export async function getAdminContext(request: Request) {

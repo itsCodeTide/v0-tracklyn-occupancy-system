@@ -85,8 +85,11 @@ export async function POST(request: Request) {
     timezone,
     contact_email: body.contactEmail?.trim() || null,
     contact_phone: body.contactPhone?.trim() || null,
-    status: "DRAFT",
-    approval_status: "PENDING",
+    // A super admin is registering a venue on behalf of the platform, so it
+    // can be listed immediately. It still has no reservable capacity until
+    // actual stations are added.
+    status: "PUBLISHED",
+    approval_status: "APPROVED",
   }).select("id,name,slug,city,status,approval_status,organization_id").single();
   if (error || !venue) return NextResponse.json({ error: "Organization was created, but the game zone could not be saved. Check its unique slug." }, { status: 409 });
   const closed = new Set(body.closedWeekdays ?? []);
