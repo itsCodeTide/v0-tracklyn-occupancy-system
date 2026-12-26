@@ -17,6 +17,7 @@ import {
   Coffee,
   Bell,
   ChevronDown,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -154,6 +155,14 @@ export function Navbar() {
                       Settings
                     </Link>
                   </DropdownMenuItem>
+                  {profile?.role === "SUPER_ADMIN" && profile.accountStatus === "ACTIVE" && (
+                    <DropdownMenuItem asChild>
+                      <Link href="/admin" className="flex items-center gap-2">
+                        <ShieldCheck className="h-4 w-4" />
+                        Admin console
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleSignOut} className="text-destructive">
                     <LogOut className="mr-2 h-4 w-4" />

@@ -305,8 +305,10 @@ insert into public.user_preferences(user_id)
 
 create function public.is_org_member(p_org uuid,p_roles text[] default null) returns boolean
 language sql stable security definer set search_path=pg_catalog,public as $$
-  select exists(select 1 from public.organization_members m where m.organization_id=p_org
-    and m.user_id=auth.uid() and m.status='ACTIVE' and (p_roles is null or m.role=any(p_roles)));
+  select exists(select 1 from public.organization_members m
+    join public.profiles p on p.id=m.user_id and p.account_status='ACTIVE'
+    where m.organization_id=p_org and m.user_id=auth.uid() and m.status='ACTIVE'
+      and (p_roles is null or m.role=any(p_roles)));
 $$;
 
 create function public.create_organization(p_name text,p_slug text) returns uuid
@@ -451,9 +453,12 @@ alter table public.notifications enable row level security;
 alter table public.audit_logs enable row level security;
 
 create policy profiles_self_select on public.profiles for select to authenticated using(id=auth.uid());
-create policy profiles_self_update on public.profiles for update to authenticated using(id=auth.uid()) with check(id=auth.uid());
+create policy profiles_self_update on public.profiles for update to authenticated
+  using(id=auth.uid() and account_status='ACTIVE') with check(id=auth.uid() and account_status='ACTIVE');
 create policy preferences_self_select on public.user_preferences for select to authenticated using(user_id=auth.uid());
-create policy preferences_self_update on public.user_preferences for update to authenticated using(user_id=auth.uid()) with check(user_id=auth.uid());
+create policy preferences_self_update on public.user_preferences for update to authenticated
+  using(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'))
+  with check(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'));
 
 create policy organizations_member_select on public.organizations for select to authenticated
   using(public.is_org_member(id));
@@ -511,7 +516,8 @@ create policy sessions_authorized_select on public.gaming_sessions for select to
   using(customer_id=auth.uid() or exists(select 1 from public.venues v where v.id=venue_id and public.is_org_member(v.organization_id)));
 
 create policy favorites_manage_self on public.favorites for all to authenticated
-  using(user_id=auth.uid()) with check(user_id=auth.uid());
+  using(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'))
+  with check(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'));
 create policy reviews_public_select on public.reviews for select to anon using(moderation_status='PUBLISHED');
 create policy reviews_authorized_select on public.reviews for select to authenticated
   using(moderation_status='PUBLISHED' or customer_id=auth.uid() or
@@ -522,7 +528,8 @@ create policy reviews_eligible_insert on public.reviews for insert to authentica
       and b.venue_id=public.reviews.venue_id and b.status='COMPLETED'));
 create policy notifications_select_self on public.notifications for select to authenticated using(user_id=auth.uid());
 create policy notifications_update_self on public.notifications for update to authenticated
-  using(user_id=auth.uid()) with check(user_id=auth.uid());
+  using(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'))
+  with check(user_id=auth.uid() and exists(select 1 from public.profiles p where p.id=auth.uid() and p.account_status='ACTIVE'));
 
 -- Revoke defaults first, then grant only the columns/actions the UI needs.
 revoke all on table public.profiles,public.user_preferences,public.organizations,public.organization_members,

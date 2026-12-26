@@ -18,6 +18,8 @@ export interface UserProfile {
   bio?: string;
   interests?: string[];
   isPremium: boolean;
+  role: "CUSTOMER" | "VENUE_OWNER" | "VENUE_STAFF" | "SUPER_ADMIN";
+  accountStatus: "ACTIVE" | "SUSPENDED" | "DELETED";
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

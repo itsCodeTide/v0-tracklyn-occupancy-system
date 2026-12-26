@@ -2,7 +2,7 @@
 
 ### Gaming venue discovery and booking
 
-Tracklyn is a Next.js 16 gaming venue marketplace and booking UI. The repository currently contains customer pages, Supabase Auth integration, browser-persisted account/booking state, sample catalog data, and Vercel serverless Razorpay order routes. The serverless routes use catalog prices and checkout no longer records simulated payments.
+Tracklyn is a Next.js 16 gaming venue marketplace and booking UI. It includes Supabase Auth with email/password and Google OAuth, a protected admin console and API, a Supabase migration for user/venue/booking data, browser-persisted customer booking state, sample catalog data, and Vercel serverless Razorpay order routes.
 
 ## Run locally
 
@@ -20,9 +20,9 @@ Import this repository as a Vercel project with the repository root as its Root 
 
 ## Current implementation boundary
 
-This repository is still a frontend prototype, not the full SaaS in the product brief. Supabase Auth is integrated and a Supabase SQL migration now defines protected user/venue data and booking/payment tables, but the migration has not been applied and the app has not yet switched its booking pages to those tables. NestJS, payment webhooks, refunds, QR check-in, complete owner/admin workflows, and Vercel Cron handlers remain pending. The current catalog and booking records are not authoritative shared database records. Do not treat a Razorpay callback in this prototype as a production booking confirmation.
+The app still needs its database migration applied and booking/profile pages wired to those tables before data is durably stored. Razorpay webhook reconciliation, refunds, QR check-in, complete venue-owner workflows, and Vercel Cron handlers remain pending. Do not treat a Razorpay callback in this prototype as a production booking confirmation.
 
-Supabase Auth is integrated in the current frontend. Apply the SQL migration using [Database setup](docs/DATABASE-SETUP.md). The API routes in `app/api` deploy as Next.js Vercel Functions; there is no separate NestJS API project in this repository today.
+Supabase Auth and initial admin workflows are integrated. Configure Google and admin roles using [Authentication and RBAC](docs/AUTHENTICATION-RBAC.md), then apply the SQL migration using [Database setup](docs/DATABASE-SETUP.md). The API routes in `app/api` deploy as Next.js Vercel Functions; there is no separate NestJS API project in this repository today.
 
 ## Commands
 

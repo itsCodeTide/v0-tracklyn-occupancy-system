@@ -28,7 +28,15 @@ const toAppUser = (user: SupabaseUser): AppAuthUser => ({
   photoURL: user.user_metadata.avatar_url ?? null,
 });
 
-const toProfile = (user: SupabaseUser): UserProfile | null => {
+type SupabaseProfile = {
+  role?: UserProfile["role"];
+  account_status?: UserProfile["accountStatus"];
+  phone?: string | null;
+  city?: string | null;
+  bio?: string | null;
+};
+
+const toProfile = (user: SupabaseUser, row?: SupabaseProfile | null): UserProfile | null => {
   if (!user.email) return null;
   return {
     uid: user.id,
@@ -37,6 +45,11 @@ const toProfile = (user: SupabaseUser): UserProfile | null => {
     avatarUrl: user.user_metadata.avatar_url,
     photoURL: user.user_metadata.avatar_url,
     isPremium: false,
+    role: row?.role ?? "CUSTOMER",
+    accountStatus: row?.account_status ?? "ACTIVE",
+    phone: row?.phone ?? undefined,
+    city: row?.city ?? undefined,
+    bio: row?.bio ?? undefined,
     createdAt: user.created_at as unknown as UserProfile["createdAt"],
     updatedAt: user.updated_at as unknown as UserProfile["updatedAt"],
   };
@@ -52,9 +65,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    const client = supabase;
 
     let active = true;
-    const syncUser = (authUser: SupabaseUser | null) => {
+    const syncUser = async (authUser: SupabaseUser | null) => {
       if (!active) return;
       if (!authUser) {
         logout();
@@ -63,22 +77,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const appUser = toAppUser(authUser);
       setUser(appUser);
-      setProfile(toProfile(authUser));
+      const baseProfile = toProfile(authUser);
+      setProfile(baseProfile);
       initializeUser(appUser.uid, appUser.email, appUser.displayName);
       updateUserProfile(appUser.uid, {
         fullName: appUser.displayName || "Player One",
         email: appUser.email || "",
         avatarUrl: appUser.photoURL || "",
       });
+      const { data: storedProfile, error } = await client
+        .from("profiles")
+        .select("role,account_status,phone,city,bio")
+        .eq("id", authUser.id)
+        .maybeSingle();
+      if (!active) return;
+      if (error && error.code !== "42P01") {
+        console.error("Unable to load Supabase profile permissions:", error.message);
+      }
+      if (storedProfile) {
+        const resolvedProfile = toProfile(authUser, storedProfile);
+        setProfile(resolvedProfile);
+        if (resolvedProfile?.accountStatus !== "ACTIVE") {
+          await client.auth.signOut();
+          logout();
+          setLoading(false);
+          return;
+        }
+      }
       setLoading(false);
     };
 
-    void supabase.auth.getUser().then(({ data, error }) => {
+    void client.auth.getUser().then(({ data, error }) => {
       if (error) console.error("Supabase session lookup failed:", error.message);
-      syncUser(data.user);
+      void syncUser(data.user);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      syncUser(session?.user ?? null);
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      void syncUser(session?.user ?? null);
     });
     return () => {
       active = false;
@@ -102,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await client.auth.signUp({
       email: email.trim(),
       password,
-      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/login` },
+      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/auth/callback?next=/login` },
     });
     if (error) throw error;
   };
@@ -111,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const client = requireSupabase();
     const { error } = await client.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/` },
+      options: { redirectTo: `${window.location.origin}/auth/callback?next=/dashboard` },
     });
     if (error) throw error;
   };
@@ -126,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const resetPassword = async (email: string) => {
     const client = requireSupabase();
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
     });
     if (error) throw error;
   };

@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 
+export function getBearerToken(request: Request) {
+  return request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] ?? null;
+}
+
 export async function getAuthenticatedUser(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  const token = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const token = getBearerToken(request);
   if (!url || !key || !token) return null;
 
   const client = createClient(url, key, {
@@ -11,4 +15,39 @@ export async function getAuthenticatedUser(request: Request) {
   });
   const { data, error } = await client.auth.getUser(token);
   return error ? null : data.user;
+}
+
+export async function getAdminContext(request: Request) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const secret = process.env.SUPABASE_SECRET_KEY;
+  const token = getBearerToken(request);
+  if (!url || !key) return { error: "Supabase server configuration is missing.", status: 503 as const };
+  if (!token) return { error: "Sign in is required.", status: 401 as const };
+
+  const authClient = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: authData, error: authError } = await authClient.auth.getUser(token);
+  if (authError || !authData.user) return { error: "Your session is invalid or expired.", status: 401 as const };
+
+  const userClient = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data: profile, error: profileError } = await userClient
+    .from("profiles")
+    .select("role,account_status")
+    .eq("id", authData.user.id)
+    .maybeSingle();
+  if (profileError) return { error: "Admin profile permissions could not be verified. Apply the database migration first.", status: 503 as const };
+  if (!profile || profile.role !== "SUPER_ADMIN" || profile.account_status !== "ACTIVE") {
+    return { error: "You do not have permission to use the admin console.", status: 403 as const };
+  }
+  if (!secret) return { error: "Admin server key is not configured in this deployment.", status: 503 as const };
+
+  return {
+    client: createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } }),
+    userId: authData.user.id,
+  };
 }

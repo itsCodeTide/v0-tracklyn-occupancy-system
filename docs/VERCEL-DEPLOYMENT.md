@@ -10,6 +10,8 @@ Set each variable in Vercel Project Settings → Environment Variables, separate
 
 Supabase Auth reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The core database migration is in `supabase/migrations`; follow [Database setup](DATABASE-SETUP.md) to apply it. The current app has not yet wired booking and payment pages to those database tables, and there is no NestJS API deployment target.
 
+The admin API also requires `SUPABASE_SECRET_KEY` as a server-only variable. Configure Google OAuth and grant the first super-admin role using [Authentication and RBAC](AUTHENTICATION-RBAC.md). This source tree has no Clerk dependency or Clerk middleware. If a Vercel deployment still reports a Clerk `Missing secretKey` error, verify the project is building this repository's `version-2` branch from the repository root and redeploy with the build cache cleared.
+
 ## Supabase and payments
 
 Create a Supabase project and configure Auth redirect URLs for localhost and the deployed app before migrating authentication. Enable Row Level Security for every exposed table. For Razorpay, create test credentials and configure a webhook to the eventual server-side webhook endpoint; the webhook endpoint is not implemented in this repository. Do not use live keys until persistent booking creation and webhook reconciliation exist.
