@@ -1,397 +1,112 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
-import Image from "next/image";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  Calendar,
-  Check,
-  ChevronLeft,
-  Clock,
-  Coffee,
-  Heart,
-  MapPin,
-  Monitor,
-  Share2,
-  Star,
-  Users,
-  Wifi,
-  Wind,
-} from "lucide-react";
-import { addDays, format, parseISO } from "date-fns";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Calendar as CalendarComponent } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SeatSelector } from "@/components/seat-selector";
-import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
-import { gamingZones } from "@/lib/seed-data";
-import { useAppStore, useBookingStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { supabase } from "@/lib/supabase";
 
-const amenityIcons: Record<string, React.ElementType> = {
-  "RTX 4090": Monitor,
-  "240Hz Monitor": Monitor,
-  "Fiber Internet": Wifi,
-  AC: Wind,
-  "Snacks Bar": Coffee,
-};
+type Station = { id: string; name: string; station_code: string; category: string; hourly_rate_minor: number; min_duration_minutes: number; max_duration_minutes: number; status: string; available?: boolean };
+type GameZone = { id: string; name: string; slug: string; description: string; address_line: string; city: string; timezone: string; venue_operating_hours: { weekday: number; opens_at: string; closes_at: string; is_closed: boolean }[] };
+declare global { interface Window { Razorpay?: new (options: Record<string, unknown>) => { open: () => void }; } }
 
-export default function GamingZoneDetailPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+const localInput = (date: Date) => { const offset = date.getTimezoneOffset() * 60000; return new Date(date.getTime() - offset).toISOString().slice(0, 16); };
+const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
+
+export default function GamingZoneDetailPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = use(params);
   const router = useRouter();
   const { user } = useAuth();
-  const { slug } = use(params);
-  const zone = gamingZones.find((item) => item.slug === slug);
-  const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
-  const {
-    selectedSeats,
-    bookingDate,
-    bookingTime,
-    setBookingDate,
-    setBookingTime,
-    setCurrentItem,
-    clearSeats,
-  } = useBookingStore();
-
-  const [selectedDate, setSelectedDate] = useState<Date>(() =>
-    bookingDate ? parseISO(bookingDate) : new Date()
-  );
-  const [selectedSlot, setSelectedSlot] = useState<string>(bookingTime);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const [zone, setZone] = useState<GameZone | null>(null);
+  const [stations, setStations] = useState<Station[]>([]);
+  const [selectedStation, setSelectedStation] = useState("");
+  const [startsAt, setStartsAt] = useState(() => localInput(new Date(Date.now() + 60 * 60 * 1000)));
+  const [endsAt, setEndsAt] = useState(() => localInput(new Date(Date.now() + 2 * 60 * 60 * 1000)));
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
-    clearSeats();
-  }, [slug, clearSeats]);
+    fetch(`/api/gamezones/${encodeURIComponent(slug)}`, { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Game zone not found.");
+      setZone(result.gameZone);
+    }).catch((error) => setMessage(error instanceof Error ? error.message : "Game zone not found.")).finally(() => setLoading(false));
+  }, [slug]);
 
   useEffect(() => {
-    const nextDate = format(selectedDate, "yyyy-MM-dd");
-    if (nextDate !== bookingDate) {
-      clearSeats();
-      setBookingDate(nextDate);
-    }
-  }, [selectedDate, bookingDate, clearSeats, setBookingDate]);
+    if (!zone || !startsAt || !endsAt || new Date(endsAt) <= new Date(startsAt)) return;
+    const params = new URLSearchParams({ venueId: zone.id, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString() });
+    fetch(`/api/gamezones/availability?${params}`, { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not check seat availability.");
+      setStations(result.stations);
+      if (!result.stations.some((station: Station) => station.id === selectedStation && station.available)) setSelectedStation("");
+    }).catch((error) => setMessage(error instanceof Error ? error.message : "Could not check seat availability."));
+  }, [zone, startsAt, endsAt, selectedStation]);
 
-  useEffect(() => {
-    if (selectedSlot && selectedSlot !== bookingTime) {
-      clearSeats();
-      setBookingTime(selectedSlot);
-    }
-  }, [selectedSlot, bookingTime, clearSeats, setBookingTime]);
-
-  const seatLayout = useMemo(() => {
-    if (!zone || !bookingDate || !selectedSlot) {
-      return buildSeatLayout({
-        totalSeats: zone?.totalSeats || 24,
-        bookedSeatIds: [],
+  const reserve = async () => {
+    setMessage("");
+    if (!user) { router.push("/login"); return; }
+    if (!selectedStation || !supabase) { setMessage("Choose an available seat first."); return; }
+    setBusy(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/gamezones/reserve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ stationId: selectedStation, startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(), idempotencyKey: crypto.randomUUID() }),
       });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not reserve this seat.");
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = () => {
+        if (!window.Razorpay) { setMessage("Payment checkout did not load. Your temporary seat hold will expire automatically."); setBusy(false); return; }
+        const checkout = new window.Razorpay({
+          key: result.publicConfig.keyId,
+          order_id: result.order.id,
+          amount: result.order.amount,
+          currency: result.order.currency,
+          name: result.publicConfig.companyName,
+          description: `${zone?.name} seat ${result.bookingReference}`,
+          handler: async (payment: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+            try {
+              const verifyResponse = await fetch("/api/payments/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(payment) });
+              const verified = await verifyResponse.json();
+              if (!verifyResponse.ok) throw new Error(verified.error || "Payment confirmation failed.");
+              router.push("/bookings");
+            } catch (error) { setMessage(error instanceof Error ? error.message : "Payment confirmation failed."); }
+            finally { setBusy(false); }
+          },
+          modal: { ondismiss: () => setBusy(false) },
+          prefill: { email: user.email ?? "" },
+          theme: { color: "#16a34a" },
+        });
+        checkout.open();
+      };
+      script.onerror = () => { setMessage("Payment checkout could not load. Your temporary seat hold will expire automatically."); setBusy(false); };
+      document.body.appendChild(script);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not reserve this seat.");
+      setBusy(false);
     }
-
-    return buildSeatLayout({
-      totalSeats: zone.totalSeats,
-      bookedSeatIds: getBookedSeatIds("gamingzone", zone.slug, bookingDate, selectedSlot),
-    });
-  }, [zone, bookingDate, selectedSlot, getBookedSeatIds]);
-
-  if (!zone) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold">Gaming Zone Not Found</h1>
-          <Link href="/gamingzone">
-            <Button>Browse Gaming Zones</Button>
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const availability = getAvailabilitySummary(seatLayout);
-  const totalPrice = selectedSeats.reduce((sum, seat) => sum + seat.price, 0);
-
-  const handleProceedToCheckout = () => {
-    if (!user) {
-      toast.error("Please sign in to book");
-      router.push("/login");
-      return;
-    }
-
-    if (!bookingDate || !selectedSlot) {
-      toast.error("Please select a date and time slot");
-      return;
-    }
-
-    if (selectedSeats.length === 0) {
-      toast.error("Please select at least one available seat");
-      return;
-    }
-
-    setCurrentItem({
-      id: zone.slug,
-      type: "gamingzone",
-      title: zone.title,
-      image: zone.imageUrls[0],
-      price: zone.priceInr,
-      location: zone.location,
-      subtitle: `${selectedSeats.length} seat${selectedSeats.length > 1 ? "s" : ""} booked`,
-    });
-
-    router.push("/checkout");
   };
 
-  return (
-    <div className="min-h-screen pb-20">
-      <div className="relative h-[300px] overflow-hidden lg:h-[420px]">
-        <Image src={zone.imageUrls[0]} alt={zone.title} fill className="object-cover" priority />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/45 to-transparent" />
-
-        <div className="absolute left-4 top-4 z-10">
-          <Link href="/gamingzone">
-            <Button variant="secondary" size="icon" className="rounded-full glass">
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-          </Link>
-        </div>
-
-        <div className="absolute right-4 top-4 z-10 flex gap-2">
-          <Button
-            variant="secondary"
-            size="icon"
-            className="rounded-full glass"
-            onClick={() => setIsFavorite((value) => !value)}
-          >
-            <Heart className={cn("h-5 w-5", isFavorite && "fill-red-500 text-red-500")} />
-          </Button>
-          <Button variant="secondary" size="icon" className="rounded-full glass">
-            <Share2 className="h-5 w-5" />
-          </Button>
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl">
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              {zone.isFeatured && <Badge className="bg-primary text-primary-foreground">Featured</Badge>}
-              <Badge
-                className={
-                  availability.occupancyStatus === "available"
-                    ? "bg-green-500/90 text-white"
-                    : availability.occupancyStatus === "almost-full"
-                    ? "bg-yellow-500/90 text-black"
-                    : "bg-red-500/90 text-white"
-                }
-              >
-                <Users className="mr-1 h-3 w-3" />
-                {availability.available}/{availability.total} available now
-              </Badge>
-            </div>
-            <h1 className="text-3xl font-bold lg:text-4xl">{zone.title}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-4 text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <MapPin className="h-4 w-4" />
-                {zone.location}
-              </span>
-              <span className="flex items-center gap-1">
-                <Star className="h-4 w-4 fill-primary text-primary" />
-                {zone.rating} ({zone.reviewCount} reviews)
-              </span>
-              <span className="flex items-center gap-1">
-                <Clock className="h-4 w-4" />
-                {zone.sessionDuration} min sessions
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-3">
-          <div className="space-y-8 lg:col-span-2">
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="mb-4 text-xl font-semibold">About</h2>
-              <p className="text-muted-foreground">{zone.description}</p>
-
-              <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <p className="text-2xl font-bold text-gradient">{availability.available}</p>
-                  <p className="text-sm text-muted-foreground">Open Seats</p>
-                </div>
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <p className="text-2xl font-bold text-gradient">{zone.totalSeats}</p>
-                  <p className="text-sm text-muted-foreground">Total Seats</p>
-                </div>
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <p className="text-2xl font-bold text-gradient">{zone.sessionDuration}m</p>
-                  <p className="text-sm text-muted-foreground">Session</p>
-                </div>
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <p className="text-2xl font-bold text-gradient">{formatCurrency(zone.priceInr)}</p>
-                  <p className="text-sm text-muted-foreground">Base Price</p>
-                </div>
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.08 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="mb-4 text-xl font-semibold">Available Games</h2>
-              <div className="flex flex-wrap gap-2">
-                {zone.gameName.split(", ").map((game) => (
-                  <Badge key={game} variant="secondary" className="px-3 py-1.5 text-sm">
-                    {game}
-                  </Badge>
-                ))}
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.12 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="mb-4 text-xl font-semibold">Amenities</h2>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                {zone.amenities.map((amenity) => {
-                  const Icon = amenityIcons[amenity] || Check;
-                  return (
-                    <div key={amenity} className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/20">
-                        <Icon className="h-5 w-5 text-primary" />
-                      </div>
-                      <span className="text-sm">{amenity}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.16 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <h2 className="text-xl font-semibold">Select Your Seats</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Empty seats are live for your selected slot and can all be booked.
-                  </p>
-                </div>
-                <Badge variant="outline" className="w-fit">
-                  {availability.booked} occupied
-                </Badge>
-              </div>
-              <SeatSelector seatLayout={seatLayout} maxSeats={availability.available} />
-            </motion.div>
-          </div>
-
-          <div className="lg:col-span-1">
-            <motion.div
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="sticky top-24 space-y-6 rounded-2xl border border-border bg-card p-6"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Starting from</p>
-                  <p className="text-3xl font-bold">{formatCurrency(zone.priceInr)}</p>
-                </div>
-                <Badge variant="secondary">per session</Badge>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">Select Date</label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" className="w-full justify-start">
-                      <Calendar className="mr-2 h-4 w-4" />
-                      {selectedDate ? format(selectedDate, "PPP") : "Pick a date"}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <CalendarComponent
-                      mode="single"
-                      selected={selectedDate}
-                      onSelect={(date) => date && setSelectedDate(date)}
-                      disabled={(date) => date < new Date() || date > addDays(new Date(), 30)}
-                      initialFocus
-                    />
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium">Select Time Slot</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {zone.availableSlots.map((slot) => (
-                    <Button
-                      key={slot.id}
-                      variant={selectedSlot === slot.time ? "default" : "outline"}
-                      size="sm"
-                      disabled={!slot.available}
-                      onClick={() => setSelectedSlot(slot.time)}
-                      className={cn("text-xs", !slot.available && "cursor-not-allowed opacity-50")}
-                    >
-                      {slot.time}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-3 border-t border-border pt-4">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Selected Seats</span>
-                  <span>{selectedSeats.length || 0}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Seats</span>
-                  <span className="max-w-[180px] truncate text-right">
-                    {selectedSeats.length > 0 ? selectedSeats.map((seat) => seat.id).join(", ") : "None yet"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Slot</span>
-                  <span>{selectedSlot || "Choose a slot"}</span>
-                </div>
-                <div className="flex items-center justify-between border-t border-border pt-2 font-semibold">
-                  <span>Total</span>
-                  <span className="text-xl text-gradient">{formatCurrency(totalPrice)}</span>
-                </div>
-              </div>
-
-              <Button
-                className="w-full glow"
-                size="lg"
-                onClick={handleProceedToCheckout}
-                disabled={selectedSeats.length === 0 || !selectedSlot}
-              >
-                {selectedSeats.length === 0
-                  ? "Select Seats to Continue"
-                  : `Continue to Pay ${formatCurrency(totalPrice)}`}
-              </Button>
-
-              <p className="text-center text-xs text-muted-foreground">
-                Free cancellation up to 2 hours before your slot.
-              </p>
-            </motion.div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  if (loading) return <main className="mx-auto max-w-5xl p-8">Loading game zone...</main>;
+  if (!zone) return <main className="mx-auto max-w-3xl p-8"><h1 className="text-2xl font-semibold">Game zone not found</h1><Link className="mt-4 inline-block text-primary underline" href="/gamingzone">Browse game zones</Link></main>;
+  const chosen = stations.find((station) => station.id === selectedStation);
+  return <main className="mx-auto max-w-5xl space-y-6 px-4 py-10">
+    <Link href="/gamingzone" className="text-sm text-primary underline">All game zones</Link>
+    <header className="rounded-2xl border bg-card p-6"><p className="text-sm text-muted-foreground">{zone.city}{zone.address_line ? ` · ${zone.address_line}` : ""}</p><h1 className="mt-2 text-3xl font-bold">{zone.name}</h1><p className="mt-3 whitespace-pre-wrap text-muted-foreground">{zone.description || "Venue details are being added."}</p></header>
+    <section className="space-y-4 rounded-2xl border bg-card p-6"><div><h2 className="text-xl font-semibold">Choose a time</h2><p className="mt-1 text-sm text-muted-foreground">Availability is checked against saved reservations for this exact time range.</p></div>
+      <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Start<input required type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="rounded border bg-background px-3 py-2" /></label><label className="grid gap-1 text-sm">End<input required type="datetime-local" value={endsAt} onChange={(event) => setEndsAt(event.target.value)} className="rounded border bg-background px-3 py-2" /></label></div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{stations.map((station) => <button key={station.id} disabled={!station.available} onClick={() => setSelectedStation(station.id)} className={`rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-40 ${selectedStation === station.id ? "border-primary ring-2 ring-primary/30" : ""}`}><div className="flex justify-between gap-2"><strong>{station.name} ({station.station_code})</strong><span className="text-xs">{station.available ? "Available" : "Reserved"}</span></div><p className="mt-2 text-sm text-muted-foreground">{station.category} · {money(Number(station.hourly_rate_minor))}/hour</p></button>)}{stations.length === 0 && <p className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">No seats are configured for this venue yet.</p>}</div>
+      {chosen && <p className="text-sm">Estimated seat rate: <strong>{money(Number(chosen.hourly_rate_minor))} per hour</strong>. Final price is calculated by the server.</p>}
+      {message && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">{message}</p>}
+      <button disabled={busy || !selectedStation} onClick={() => void reserve()} className="rounded-lg bg-primary px-5 py-3 font-medium text-primary-foreground disabled:opacity-50">{busy ? "Preparing secure checkout..." : user ? "Reserve and pay" : "Sign in to book"}</button>
+    </section>
+  </main>;
 }

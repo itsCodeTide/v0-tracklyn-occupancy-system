@@ -1,22 +1,23 @@
 # Supabase authentication and admin RBAC
 
-## Google OAuth setup
+## Fix Google login: provider is not enabled
 
-The login and signup screens call Supabase Auth's Google provider. Configure the provider once in Supabase:
+The app calls Supabase Auth's Google provider. The error `Unsupported provider: provider is not enabled` means Google is disabled in the Supabase project, or the provider settings were not saved.
 
-1. In Google Cloud Console, create an OAuth client with application type **Web application**.
-2. Add the Tracklyn production origin and `http://localhost:3000` as authorized JavaScript origins.
-3. Copy the callback URL shown on Supabase **Authentication → Sign In / Providers → Google** (typically `https://<project-ref>.supabase.co/auth/v1/callback`) into Google's authorized redirect URIs.
-4. Copy the Google client ID and client secret into the Supabase Google provider settings and enable the provider.
-5. In Supabase **Authentication → URL Configuration**, set Site URL to the production origin. Add `http://localhost:3000/**`, the exact production URL, and a Vercel preview pattern such as `https://*-<team-slug>.vercel.app/**` to Redirect URLs.
+1. In Google Cloud Console, create an OAuth client with type **Web application**.
+2. Add your production origin and `http://localhost:3000` as authorized JavaScript origins.
+3. In Supabase open **Authentication > Sign In / Providers > Google**. Copy the callback URL displayed there (typically `https://<project-ref>.supabase.co/auth/v1/callback`) into Google's authorized redirect URIs.
+4. Copy the Google client ID and client secret into the Supabase Google provider settings, turn **Enable Sign in with Google** on, and save.
+5. In Supabase **Authentication > URL Configuration**, set Site URL to the production origin. Add `http://localhost:3000/**`, the production callback `https://<your-domain>/auth/callback`, and a Vercel preview pattern such as `https://*-<team-slug>.vercel.app/**` to Redirect URLs.
+6. Try Google login again. If the same error persists, confirm Vercel's `NEXT_PUBLIC_SUPABASE_URL` points to this exact Supabase project.
 
-Google OAuth client credentials belong in Supabase's provider settings; they are not browser environment variables. See [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) and [redirect allow-list details](https://supabase.com/docs/guides/auth/redirect-urls).
+Google credentials belong in Supabase's provider settings, not in browser environment variables. See [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) and [redirect allow-list details](https://supabase.com/docs/guides/auth/redirect-urls).
 
 ## Roles and first admin
 
-The migration creates a `profiles` row for each Auth user. New users start as `CUSTOMER`. Profile role and account status are not writable by the browser. Venue staff permissions come from active organization membership; only an active `SUPER_ADMIN` can use `/admin` and the `/api/admin/*` handlers.
+New Auth users start as `CUSTOMER`. Browser clients cannot update profile role or account status. Only an active `SUPER_ADMIN` can access `/admin` and `/api/admin/*`. Admins use normal Supabase login; there is no public admin signup or bypass password.
 
-After applying the migration and signing up with the account that should be the first admin, promote that account once from Supabase SQL Editor:
+After applying every database migration and signing up with the account that should be the first admin, run once in Supabase SQL Editor:
 
 ```sql
 update public.profiles
@@ -24,21 +25,18 @@ set role = 'SUPER_ADMIN'
 where email = 'admin@example.com';
 ```
 
-Check that exactly one row was updated. Then sign out and sign in again so the frontend reloads the database role. The browser cannot grant itself the admin role. Admin API handlers also recheck the profile role from the verified Supabase session before creating a server-only client with `SUPABASE_SECRET_KEY`.
+Verify exactly one row was updated. Sign out and back in to reload the role. The server validates the Auth token and active database profile before using the server-only Supabase key.
+
+## Admin operations
+
+Super admins can manage user roles and account status, register and approve game zones, add seats/stations, change seat price and maintenance status, and reserve a seat for an existing customer. New game zones start with no seats and no bookings. New seats start available. An admin-created reservation is confirmed but stays payment-pending; the system never labels an outside payment as captured. Customer seat bookings use a temporary database hold, an overlap constraint, Razorpay verification, and persisted booking records.
 
 ## Environment variables
 
-Required for the current auth flow:
+- Required: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+- Admin server routes: `SUPABASE_SECRET_KEY` (server-only; use a rotated value, not the key previously shared in chat).
+- Online seat checkout: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `NEXT_PUBLIC_RAZORPAY_KEY_ID`.
+- Redis admin rate limit: `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
+- Kafka REST delivery: `KAFKA_REST_PROXY_URL`, `KAFKA_REST_USERNAME`, `KAFKA_REST_PASSWORD`, `KAFKA_TOPIC`, and `CRON_SECRET` for the retry endpoint.
 
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-
-Required to activate the admin API handlers:
-
-- `SUPABASE_SECRET_KEY` (server-only; rotate the value previously shared in chat before adding it)
-
-Never add the secret key to a `NEXT_PUBLIC_*` variable or commit it. The service client is created only after the request's Supabase user is verified and its database profile is confirmed as an active super admin.
-
-## Admin features
-
-The admin console currently reads user, venue, booking, and captured-payment metrics. It lists recent users, venues, and bookings; lets super admins approve, reject, suspend, and restore venues; lets super admins change user roles and account status; and writes audit records for those changes. It requires the database migration to have been applied. It does not yet manage tournament/event catalogs, refunds, support tickets, or platform settings.
+Never put service or provider secrets in `NEXT_PUBLIC_*` variables or commit them. See [Vercel deployment](VERCEL-DEPLOYMENT.md) for managed service setup.

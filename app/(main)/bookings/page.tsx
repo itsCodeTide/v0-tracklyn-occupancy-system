@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -19,6 +19,9 @@ import { Input } from "@/components/ui/input";
 import { formatCurrency } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
 import { useAppStore } from "@/lib/store";
+import { supabase } from "@/lib/supabase";
+
+type SavedBooking = { id: string; reference: string; starts_at: string; ends_at: string; status: string; payment_status: string; total_amount_minor: number; venues: { name: string; city: string } | null; gaming_stations: { name: string; station_code: string; category: string } | null };
 
 export default function BookingsPage() {
   const { user } = useAuth();
@@ -28,6 +31,21 @@ export default function BookingsPage() {
   const allBookings = useAppStore((state) => state.bookings);
   const allPayments = useAppStore((state) => state.payments);
   const updateBookingStatus = useAppStore((state) => state.updateBookingStatus);
+  const [savedBookings, setSavedBookings] = useState<SavedBooking[]>([]);
+  const [savedBookingError, setSavedBookingError] = useState("");
+  useEffect(() => {
+    if (!user || !supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session) return;
+      const response = await fetch("/api/bookings", { headers: { Authorization: `Bearer ${data.session.access_token}` }, cache: "no-store" });
+      const result = await response.json();
+      if (!active) return;
+      if (!response.ok) setSavedBookingError(result.error || "Could not load saved bookings.");
+      else setSavedBookings(result.bookings);
+    }).catch(() => { if (active) setSavedBookingError("Could not load saved bookings."); });
+    return () => { active = false; };
+  }, [user]);
 
   if (!user) {
     return (
@@ -62,7 +80,7 @@ export default function BookingsPage() {
           <Card className="border-border/60 bg-card/80">
             <CardContent className="p-5">
               <p className="text-sm text-muted-foreground">Total bookings</p>
-              <p className="mt-2 text-2xl font-bold">{bookings.length}</p>
+              <p className="mt-2 text-2xl font-bold">{bookings.length + savedBookings.length}</p>
             </CardContent>
           </Card>
           <Card className="border-border/60 bg-card/80">
@@ -116,6 +134,8 @@ export default function BookingsPage() {
         </Card>
 
         <div className="mt-6 space-y-4">
+          {savedBookingError && <Card className="border-destructive/40"><CardContent className="p-4 text-sm text-destructive">{savedBookingError}</CardContent></Card>}
+          {savedBookings.map((booking) => <Card key={booking.id} className="border-primary/30 bg-card/80"><CardContent className="p-5"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-semibold">{booking.venues?.name ?? "Gaming zone"} · {booking.gaming_stations?.station_code ?? "Seat"}</h3><Badge variant="outline">{booking.reference}</Badge><Badge>{booking.status.replaceAll("_", " ")}</Badge><Badge variant="outline">Payment {booking.payment_status.toLowerCase().replaceAll("_", " ")}</Badge></div><p className="mt-2 text-sm text-muted-foreground">{new Date(booking.starts_at).toLocaleString()} – {new Date(booking.ends_at).toLocaleTimeString()} · {booking.venues?.city ?? ""}</p></div><p className="font-semibold">{formatCurrency(Number(booking.total_amount_minor) / 100)}</p></div></CardContent></Card>)}
           {filteredBookings.length === 0 ? (
             <Card className="border-border/60 bg-card/80">
               <CardContent className="p-12 text-center">

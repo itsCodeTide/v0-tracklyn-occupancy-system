@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/server-auth";
+import { writeAdminEvent } from "@/lib/admin-events";
 
 export async function GET(request: Request) {
   const admin = await getAdminContext(request);
@@ -41,5 +42,60 @@ export async function PATCH(request: Request) {
     metadata: { reason: (body.reason ?? "").slice(0, 500) },
   });
   if (auditError) return NextResponse.json({ error: "Venue changed, but the audit record failed. Review database permissions." }, { status: 500 });
+  try {
+    await writeAdminEvent(admin.client, admin.userId, `venue.${body.decision}`, venue.id, { venueName: venue.name, ...values });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not record venue event." }, { status: 500 });
+  }
   return NextResponse.json({ venue });
+}
+
+export async function POST(request: Request) {
+  const admin = await getAdminContext(request);
+  if ("error" in admin) return NextResponse.json({ error: admin.error }, { status: admin.status });
+  let body: { name?: string; slug?: string; city?: string; address?: string; timezone?: string; contactEmail?: string; contactPhone?: string; opensAt?: string; closesAt?: string; closedWeekdays?: number[] };
+  try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
+  const name = body.name?.trim() ?? "";
+  const slug = (body.slug?.trim() || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const city = body.city?.trim() ?? "";
+  const address = body.address?.trim() ?? "";
+  const timezone = body.timezone?.trim() || "Asia/Kolkata";
+  const opensAt = body.opensAt ?? "";
+  const closesAt = body.closesAt ?? "";
+  if (name.length < 2 || name.length > 160 || !slug || slug.length > 160 || city.length > 120 || address.length > 300 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(opensAt) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(closesAt) || closesAt <= opensAt || (body.closedWeekdays ?? []).some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
+    return NextResponse.json({ error: "Check the venue name, city, address, and slug." }, { status: 400 });
+  }
+  let timezoneValid = true;
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); } catch { timezoneValid = false; }
+  if (!timezoneValid) return NextResponse.json({ error: "Use a valid IANA timezone, such as Asia/Kolkata." }, { status: 400 });
+
+  const organizationSlug = `${slug}-org`;
+  const { data: organization, error: organizationError } = await admin.client.from("organizations")
+    .insert({ name, slug: organizationSlug, created_by: admin.userId }).select("id").single();
+  if (organizationError || !organization) {
+    return NextResponse.json({ error: "Could not register this game zone. Its organization slug may already exist." }, { status: 409 });
+  }
+  await admin.client.from("organization_members").insert({ organization_id: organization.id, user_id: admin.userId, role: "OWNER", status: "ACTIVE" });
+  const { data: venue, error } = await admin.client.from("venues").insert({
+    organization_id: organization.id,
+    name,
+    slug,
+    city,
+    address_line: address,
+    timezone,
+    contact_email: body.contactEmail?.trim() || null,
+    contact_phone: body.contactPhone?.trim() || null,
+    status: "DRAFT",
+    approval_status: "PENDING",
+  }).select("id,name,slug,city,status,approval_status,organization_id").single();
+  if (error || !venue) return NextResponse.json({ error: "Organization was created, but the game zone could not be saved. Check its unique slug." }, { status: 409 });
+  const closed = new Set(body.closedWeekdays ?? []);
+  const { error: hoursError } = await admin.client.from("venue_operating_hours").insert(Array.from({ length: 7 }, (_, weekday) => closed.has(weekday)
+    ? { venue_id: venue.id, weekday, is_closed: true, opens_at: null, closes_at: null }
+    : { venue_id: venue.id, weekday, is_closed: false, opens_at: opensAt, closes_at: closesAt }));
+  if (hoursError) return NextResponse.json({ error: "Game zone was registered, but its opening hours could not be saved. Check the database migration." }, { status: 503 });
+  await admin.client.from("audit_logs").insert({ actor_id: admin.userId, organization_id: organization.id, action: "venue.registered", target_type: "venue", target_id: venue.id, metadata: { slug } });
+  try { await writeAdminEvent(admin.client, admin.userId, "venue.registered", venue.id, { slug, city }); }
+  catch (eventError) { return NextResponse.json({ error: eventError instanceof Error ? eventError.message : "Could not record venue event." }, { status: 500 }); }
+  return NextResponse.json({ venue }, { status: 201 });
 }

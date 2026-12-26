@@ -1,8 +1,6 @@
-﻿# Tracklyn
+# Tracklyn
 
-### Gaming venue discovery and booking
-
-Tracklyn is a Next.js 16 gaming venue marketplace and booking UI. It includes Supabase Auth with email/password and Google OAuth, a protected admin console and API, a Supabase migration for user/venue/booking data, browser-persisted customer booking state, sample catalog data, and Vercel serverless Razorpay order routes.
+Tracklyn is a Next.js gaming venue marketplace deployed as a single Vercel project. It uses Supabase Auth and Postgres for accounts, game zones, seats, booking holds, payments, and admin records. Admin access is role checked on every server API request.
 
 ## Run locally
 
@@ -12,24 +10,27 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. Add a Supabase Project URL and publishable key to `.env.local` to connect authentication. Razorpay checkout requires test keys; see [Vercel deployment](docs/VERCEL-DEPLOYMENT.md).
+Set the Supabase URL and publishable key in `.env.local`. Do not commit `.env.local` or send server secrets in chat.
 
-## Deploy to Vercel
+## Deploy
 
-Import this repository as a Vercel project with the repository root as its Root Directory. Vercel detects Next.js from `package.json`; `vercel.json` pins the framework and build commands. Set environment variables separately for Preview and Production.
+Connect this repository to Vercel, use branch `version-2` and Root Directory `.`, then set the environment variables from `.env.example`. Apply all migrations in `supabase/migrations` to your Supabase project. For the complete provider, admin, Redis, Kafka, and payment setup see [Deployment and integrations](docs/VERCEL-DEPLOYMENT.md), [Authentication and RBAC](docs/AUTHENTICATION-RBAC.md), and [Database setup](docs/DATABASE-SETUP.md).
 
-## Current implementation boundary
+## Current implemented workflows
 
-The app still needs its database migration applied and booking/profile pages wired to those tables before data is durably stored. Razorpay webhook reconciliation, refunds, QR check-in, complete venue-owner workflows, and Vercel Cron handlers remain pending. Do not treat a Razorpay callback in this prototype as a production booking confirmation.
+- Email/password and Google sign-in through Supabase Auth.
+- Super-admin access to user roles/status, game-zone registration and approval, seat/station availability and pricing, and reservations made for existing customers.
+- Published venues and configured seats appear in the database-backed game-zone pages. No venue or seat demo rows are inserted by the migrations.
+- Customer online bookings use server-priced, expiring seat holds, a database overlap constraint, Razorpay order verification, and saved booking records.
+- Redis can rate-limit admin API requests. Kafka REST Proxy can receive admin events from a durable Supabase outbox; failed sends remain queued for retry.
 
-Supabase Auth and initial admin workflows are integrated. Configure Google and admin roles using [Authentication and RBAC](docs/AUTHENTICATION-RBAC.md), then apply the SQL migration using [Database setup](docs/DATABASE-SETUP.md). The API routes in `app/api` deploy as Next.js Vercel Functions; there is no separate NestJS API project in this repository today.
+Credentials for Google OAuth, Redis, Kafka, and Razorpay are configured in their respective providers and Vercel environment settings. Features requiring those credentials stay unavailable until configured.
 
 ## Commands
 
 ```bash
 npm run dev
-npm run build
 npm run lint
+npx tsc --noEmit
+npm run build
 ```
-
-Run `npx tsc --noEmit` for a standalone type check. Confirm payment and database workflows against Supabase and Razorpay test mode before release.

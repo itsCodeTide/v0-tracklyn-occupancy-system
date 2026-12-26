@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/server-auth";
+import { writeAdminEvent } from "@/lib/admin-events";
 
 const roles = ["CUSTOMER", "VENUE_OWNER", "VENUE_STAFF", "SUPER_ADMIN"] as const;
 const statuses = ["ACTIVE", "SUSPENDED", "DELETED"] as const;
@@ -44,5 +45,7 @@ export async function PATCH(request: Request) {
     metadata: values,
   });
   if (auditError) return NextResponse.json({ error: "User changed, but the audit record failed. Review database permissions." }, { status: 500 });
+  try { await writeAdminEvent(admin.client, admin.userId, body.role ? "user.role_updated" : "user.status_updated", user.id, values); }
+  catch (eventError) { return NextResponse.json({ error: eventError instanceof Error ? eventError.message : "Could not record user event." }, { status: 500 }); }
   return NextResponse.json({ user });
 }

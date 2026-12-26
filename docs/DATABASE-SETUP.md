@@ -1,10 +1,10 @@
 # Supabase database setup
 
-## Apply the schema
+## Apply all migrations
 
-The migration in `supabase/migrations/20261225000100_core_data_and_bookings.sql` creates user profiles and preferences, organizations and staff membership, venues and opening hours, stations and prices, booking holds, payment records, sessions, reviews, favorites, notifications, and audit history. It enables RLS on every application table and adds a database exclusion constraint that rejects overlapping bookings for one station.
+The migration files in `supabase/migrations` create Auth-linked profiles, organizations, venues, operating hours, gaming stations/seats, bookings, payment records, reviews, notifications, audit history, the admin reservation function, and the integration outbox. There are no seeded venue, seat, user, or booking rows. Seat availability is time-dependent, and the database rejects overlapping reservations for the same station.
 
-Use the Supabase CLI so migration history is recorded:
+From the repository root:
 
 ```bash
 npx supabase login
@@ -12,20 +12,18 @@ npx supabase link --project-ref xurkwkotxfnaoptshwpe
 npx supabase db push
 ```
 
-The CLI may ask for the database password from Supabase Project Settings → Database. Do not put that password in the repository. Review the migration before applying it to a project with existing tables or data. Existing Supabase Auth users get profile and preference rows through the migration backfill; new signups get them from the Auth trigger.
+The CLI may ask for the database password from Supabase Project Settings > Database. Do not put that password in the repository or Vercel environment variables. Review migrations before applying to a project with existing tables or data. Existing Auth users get profile and preference rows through the backfill; future signups get them from the Auth trigger.
 
 ## Data access rules
 
-- Customers can read and update only their own profile fields and preferences. Browser updates cannot change account role or status.
-- Public users can read approved and published venue details. Organization owners and authorized staff can manage their organization's venue and station data.
-- Customers and authorized venue staff can read only bookings, payments, and sessions they are allowed to see.
-- Browser clients have no direct write access to bookings, payments, refunds, sessions, webhook events, or audit logs.
-- Booking holds are created through `create_booking_hold`, which checks the authenticated user, venue approval, operating hours, station state, duration, and server-side price. Holds expire after ten minutes. The database exclusion constraint prevents overlapping reservations under concurrent requests.
-- Payment/order functions are restricted to `service_role`. A server webhook must verify Razorpay's signature before calling them and must deduplicate provider event IDs.
-- The payment table stores provider references and integer minor-unit amounts. It must never store card numbers, CVV, bank passwords, or provider secrets.
+- Customers can read and update their own permitted profile fields. Browser updates cannot change role or account status.
+- Public users can read approved and published game zones and configured stations. Venue owners/staff use organization membership for venue operations.
+- Customers can read only their own bookings. The admin UI uses a server-only Supabase key after verifying an active `SUPER_ADMIN` Auth profile.
+- Browser clients have no direct write access to bookings, payments, refunds, sessions, payment webhook events, audit logs, or the integration outbox.
+- `create_booking_hold` checks the authenticated customer, venue approval, opening hours, station state, duration, and server-side price. Holds expire after ten minutes. A GiST exclusion constraint prevents overlap.
+- `admin_create_booking` is service-only. It creates an admin reservation with payment status `PENDING`; it cannot fabricate a captured payment.
+- Razorpay payment/order functions are service-only. The app checks the provider signature and captured order before confirming a booking. A production webhook should also be configured for asynchronous reconciliation.
+- The payment table stores provider references and integer minor-unit amounts only. Never store card numbers, CVV, bank passwords, or provider secrets.
+- Kafka events are recorded in the service-only outbox before delivery. Redis is used for admin request limits when configured.
 
-## Important app integration still required
-
-Applying SQL creates safe storage but does not switch the current pages to it. The current booking UI still uses browser storage and the current Razorpay routes still price static catalog entries. Before accepting payments, the app must call the database hold RPC, create a Razorpay order using the returned `amount_minor`, persist the provider order using `record_razorpay_order`, and confirm the booking only after server-side payment verification/webhook processing. Customer booking/profile/settings pages also need to read and write these Supabase tables instead of the local Zustand data. Old browser-local booking history cannot be automatically moved by this SQL migration.
-
-No database migration has been applied to the live Supabase project from this workspace. Run the CLI commands above after rotating the Supabase secret that was shared in chat.
+The registered venue and seat management and the customer gaming-zone booking screens use these tables. Other profile/preferences, event/tournament, cafe, notification, and legacy browser-only flows may still use local app state; this migration does not automatically import old browser-local data.

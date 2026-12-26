@@ -1,27 +1,39 @@
-# Vercel deployment
+# Vercel deployment and integrations
 
-## Current project
+## Deploy the application
 
-Deploy the existing Next.js app as one Vercel project from the repository root. Set the Root Directory to `.` and leave framework detection enabled (Next.js). `vercel.json` selects `npm ci` and `npm run build`. The app's `/api/*` handlers are deployed as Vercel Functions with the frontend.
+1. Import the GitHub repository `itsCodeTide/v0-tracklyn-occupancy-system` in Vercel.
+2. Select branch `version-2`, Root Directory `.`, and the Next.js framework. `vercel.json` selects `npm ci` and `npm run build`.
+3. In Vercel Project Settings > Environment Variables, add values separately to Development, Preview, and Production as needed:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `SUPABASE_SECRET_KEY` (server-only, rotated)
+4. Apply all SQL migrations using [Database setup](DATABASE-SETUP.md).
+5. Set the Supabase Auth Site URL and redirect allow-list for the deployed app. Configure Google under Supabase Auth Providers as explained in [Authentication and RBAC](AUTHENTICATION-RBAC.md).
+6. Deploy. If the old Clerk `Missing secretKey` error remains, confirm this deployment is from `version-2` and Root Directory `.`, then redeploy with **Clear Build Cache** enabled. This source has no Clerk dependency or middleware.
 
-## Environment variables
+## Payments
 
-Set each variable in Vercel Project Settings → Environment Variables, separately for Development, Preview, and Production. Start with the names in `.env.example`. Add only the Razorpay test key pair to Preview while integration is being validated. `RAZORPAY_KEY_SECRET`, Supabase server secrets, database URLs, webhook secrets, and cron secrets must remain server-only. Never add secret values to `NEXT_PUBLIC_*` variables or commit `.env.local`.
+For Razorpay test mode, configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `NEXT_PUBLIC_RAZORPAY_KEY_ID`. Keep `RAZORPAY_KEY_SECRET` server-only. Test that payment orders and captures update bookings in Supabase before adding live keys. Razorpay credentials are the only payment provider API credentials needed for current checkout.
 
-Supabase Auth reads `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The core database migration is in `supabase/migrations`; follow [Database setup](DATABASE-SETUP.md) to apply it. The current app has not yet wired booking and payment pages to those database tables, and there is no NestJS API deployment target.
+## Redis
 
-The admin API also requires `SUPABASE_SECRET_KEY` as a server-only variable. Configure Google OAuth and grant the first super-admin role using [Authentication and RBAC](AUTHENTICATION-RBAC.md). This source tree has no Clerk dependency or Clerk middleware. If a Vercel deployment still reports a Clerk `Missing secretKey` error, verify the project is building this repository's `version-2` branch from the repository root and redeploy with the build cache cleared.
+In Vercel Marketplace, install Redis or Upstash Redis and connect it to the project environments. The integration supplies `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; the admin API uses these for request rate limiting. Keep both server-only. The limiter is disabled if the values are absent.
 
-## Supabase and payments
+## Kafka
 
-Create a Supabase project and configure Auth redirect URLs for localhost and the deployed app before migrating authentication. Enable Row Level Security for every exposed table. For Razorpay, create test credentials and configure a webhook to the eventual server-side webhook endpoint; the webhook endpoint is not implemented in this repository. Do not use live keys until persistent booking creation and webhook reconciliation exist.
+Vercel Functions do not host a persistent Kafka broker. Use a managed Kafka service with a Kafka REST Proxy. Set these server-only values:
 
-## Deploy
+- `KAFKA_REST_PROXY_URL`
+- `KAFKA_REST_USERNAME`
+- `KAFKA_REST_PASSWORD`
+- `KAFKA_TOPIC` (for example `tracklyn-admin-events`)
+- `CRON_SECRET` (long random value used to protect retry dispatch)
 
-1. Import the repository in Vercel.
-2. Choose the repository root.
-3. Add the environment variables for the selected environment.
-4. Deploy and inspect the build logs.
-5. Test the public marketplace and confirm checkout reports unavailable when gateway configuration is missing.
+Admin actions are written to the Supabase integration outbox. The app attempts an immediate Kafka REST publish; failed sends remain queued. Retry queued events by calling `/api/ops/kafka/flush` with `Authorization: Bearer <CRON_SECRET>`. Configure Vercel Schedules or an external scheduler to call it. On Vercel Hobby, legacy cron jobs run at most daily, so use a suitable schedule/provider if events need faster retry. Kafka delivery is at least once; consumers should deduplicate by event `id`.
 
-There is no second `apps/api` project to deploy yet. The requested two-project (Next.js + NestJS) topology needs the API application and its Vercel entry point to be implemented first.
+## API services and secret handling
+
+The current Next.js API routes deploy as Vercel Functions in this project. There is no separate NestJS service. Google client credentials are entered in Supabase Auth provider settings, Redis credentials come from its Vercel Marketplace integration, and Kafka REST credentials come from your managed Kafka provider. Do not paste secrets in chat, source code, or `NEXT_PUBLIC_*` variables.
+
+Full database and auth instructions: [Database setup](DATABASE-SETUP.md), [Authentication and RBAC](AUTHENTICATION-RBAC.md).

@@ -1,275 +1,30 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import Image from "next/image";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { Clock, MapPin, Search, SlidersHorizontal, Star, Users, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { gamingZones } from "@/lib/seed-data";
+import { Search } from "lucide-react";
 
-const locations = [
-  "All Locations",
-  "Koramangala",
-  "Indiranagar",
-  "HSR Layout",
-  "MG Road",
-  "Whitefield",
-  "Electronic City",
-];
+type GameZone = { id: string; name: string; slug: string; description: string; city: string; address: string; totalSeats: number; onlineSeats: number; fromHourlyRateMinor: number | null };
 
 export default function GamingZonePage() {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedLocation, setSelectedLocation] = useState("All Locations");
-  const [sortBy, setSortBy] = useState("featured");
-  const [showAvailableOnly, setShowAvailableOnly] = useState(false);
-
-  const filteredZones = useMemo(() => {
-    let zones = [...gamingZones];
-
-    if (searchQuery) {
-      zones = zones.filter(
-        (zone) =>
-          zone.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          zone.gameName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          zone.location.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    }
-
-    if (selectedLocation !== "All Locations") {
-      zones = zones.filter((zone) =>
-        zone.location.toLowerCase().includes(selectedLocation.toLowerCase())
-      );
-    }
-
-    if (showAvailableOnly) {
-      zones = zones.filter((zone) => zone.occupancyStatus !== "full");
-    }
-
-    switch (sortBy) {
-      case "price-low":
-        zones.sort((a, b) => a.priceInr - b.priceInr);
-        break;
-      case "price-high":
-        zones.sort((a, b) => b.priceInr - a.priceInr);
-        break;
-      case "rating":
-        zones.sort((a, b) => b.rating - a.rating);
-        break;
-      case "availability":
-        zones.sort((a, b) => b.availableSeats - a.availableSeats);
-        break;
-      default:
-        zones.sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
-    }
-
-    return zones;
-  }, [searchQuery, selectedLocation, sortBy, showAvailableOnly]);
-
-  return (
-    <div className="min-h-screen pb-20">
-      <div className="bg-gradient-gaming py-12 lg:py-20">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <h1 className="mb-4 text-3xl font-bold lg:text-4xl">Gaming Zones</h1>
-            <p className="max-w-2xl text-muted-foreground">
-              Discover and book premium gaming zones near you. Real-time occupancy tracking,
-              instant booking, and seamless check-in experience.
-            </p>
-          </motion.div>
-        </div>
-      </div>
-
-      <div className="sticky top-[73px] z-30 border-b border-border bg-background/95 backdrop-blur-sm">
-        <div className="mx-auto max-w-7xl px-4 py-4 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="relative w-full lg:w-80">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search zones, games, locations..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                className="pl-10"
-              />
-            </div>
-
-            <div className="flex w-full flex-wrap items-center gap-3 lg:w-auto">
-              <Select value={selectedLocation} onValueChange={setSelectedLocation}>
-                <SelectTrigger className="w-[160px]">
-                  <MapPin className="mr-2 h-4 w-4" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {locations.map((location) => (
-                    <SelectItem key={location} value={location}>
-                      {location}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="w-[150px]">
-                  <SlidersHorizontal className="mr-2 h-4 w-4" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="featured">Featured</SelectItem>
-                  <SelectItem value="rating">Top Rated</SelectItem>
-                  <SelectItem value="price-low">Price: Low to High</SelectItem>
-                  <SelectItem value="price-high">Price: High to Low</SelectItem>
-                  <SelectItem value="availability">Most Available</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Button
-                variant={showAvailableOnly ? "default" : "outline"}
-                size="sm"
-                onClick={() => setShowAvailableOnly((value) => !value)}
-                className="whitespace-nowrap"
-              >
-                {showAvailableOnly && <X className="mr-1 h-3 w-3" />}
-                Available Only
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
-        <div className="mb-6 flex items-center justify-between">
-          <p className="text-muted-foreground">
-            Showing{" "}
-            <span className="font-medium text-foreground">{filteredZones.length}</span> gaming zones
-          </p>
-        </div>
-
-        {filteredZones.length === 0 ? (
-          <div className="py-20 text-center">
-            <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-muted">
-              <Search className="h-10 w-10 text-muted-foreground" />
-            </div>
-            <h3 className="mb-2 text-lg font-semibold">No gaming zones found</h3>
-            <p className="text-muted-foreground">Try adjusting your search or filters</p>
-          </div>
-        ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredZones.map((zone, index) => {
-              const isMobileArena = zone.slug === "mobile-gaming-arena";
-              const overlayClass =
-                zone.occupancyStatus === "available"
-                  ? "bg-[radial-gradient(circle_at_top_right,rgba(72,255,165,0.28),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
-                  : zone.occupancyStatus === "almost-full"
-                    ? "bg-[radial-gradient(circle_at_top_right,rgba(255,206,84,0.24),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
-                    : "bg-[radial-gradient(circle_at_top_right,rgba(255,99,99,0.22),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]";
-
-              return (
-                <motion.div
-                  key={zone.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.4, delay: index * 0.05 }}
-                >
-                  <Link href={`/gamingzone/${zone.slug}`}>
-                    <div
-                      className={`group relative min-h-[420px] overflow-hidden rounded-2xl border transition-all ${
-                        isMobileArena
-                          ? "border-primary/40 hover:border-primary glow"
-                          : "border-border hover:border-primary/50 hover:shadow-[0_20px_60px_rgba(0,0,0,0.28)]"
-                      }`}
-                    >
-                      <Image
-                        src={isMobileArena ? "/mobile-gaming-arena.jpg" : zone.imageUrls[0]}
-                        alt={zone.title}
-                        fill
-                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                        priority={index < 3}
-                        className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                      <div className={`absolute inset-0 ${overlayClass}`} />
-
-                      <div className="absolute left-4 top-4 flex flex-col gap-2">
-                        {zone.isFeatured && (
-                          <Badge className="bg-primary/90 text-primary-foreground">Featured</Badge>
-                        )}
-                        {isMobileArena && (
-                          <Badge className="w-fit border border-primary/30 bg-black/55 text-primary">
-                            Mobile Gaming Spotlight
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="absolute right-4 top-4">
-                        <Badge
-                          className={
-                            zone.occupancyStatus === "available"
-                              ? "bg-green-500/90 text-white"
-                              : zone.occupancyStatus === "almost-full"
-                                ? "bg-yellow-500/90 text-black"
-                                : "bg-red-500/90 text-white"
-                          }
-                        >
-                          <Users className="mr-1 h-3 w-3" />
-                          {zone.availableSeats}/{zone.totalSeats}
-                        </Badge>
-                      </div>
-
-                      <div className="absolute inset-x-0 bottom-0 p-5">
-                        <div className="rounded-2xl border border-white/10 bg-black/35 p-5 backdrop-blur-md">
-                          <h3 className="text-lg font-semibold text-white transition-colors group-hover:text-primary">
-                            {zone.title}
-                          </h3>
-                          <p className="mt-1 flex items-center gap-1 text-sm text-white/80">
-                            <MapPin className="h-3 w-3" />
-                            {zone.location}
-                          </p>
-                          <p className="mt-2 line-clamp-2 text-sm text-white/75">{zone.description}</p>
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {zone.amenities.slice(0, 3).map((amenity) => (
-                              <Badge
-                                key={amenity}
-                                variant="secondary"
-                                className="border border-white/10 bg-white/10 text-xs text-white"
-                              >
-                                {amenity}
-                              </Badge>
-                            ))}
-                          </div>
-                          <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4">
-                            <div className="flex items-center gap-2">
-                              <div className="flex items-center gap-1">
-                                <Star className="h-4 w-4 fill-primary text-primary" />
-                                <span className="text-sm font-medium text-white">{zone.rating}</span>
-                              </div>
-                              <span className="text-xs text-white/70">({zone.reviewCount} reviews)</span>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-lg font-bold text-white">{`\u20B9${zone.priceInr}`}</p>
-                              <p className="flex items-center justify-end gap-1 text-xs text-white/70">
-                                <Clock className="h-3 w-3" />
-                                per hour
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </Link>
-                </motion.div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  const [zones, setZones] = useState<GameZone[]>([]);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    fetch("/api/gamezones", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load game zones.");
+      setZones(result.gameZones);
+    }).catch((reason) => setError(reason instanceof Error ? reason.message : "Could not load game zones.")).finally(() => setLoading(false));
+  }, []);
+  const filtered = useMemo(() => zones.filter((zone) => `${zone.name} ${zone.city} ${zone.description}`.toLowerCase().includes(query.toLowerCase())), [zones, query]);
+  const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(minor / 100);
+  return <main className="min-h-screen bg-background pb-20">
+    <section className="bg-gradient-gaming py-14"><div className="mx-auto max-w-7xl px-4 lg:px-8"><p className="text-sm font-semibold uppercase tracking-widest text-primary">Tracklyn</p><h1 className="mt-3 text-4xl font-bold">Gaming zones</h1><p className="mt-3 max-w-2xl text-muted-foreground">Browse published venues and seats configured by their operators.</p><div className="relative mt-6 max-w-lg"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by zone or city" className="w-full rounded-lg border bg-background py-3 pl-10 pr-4" /></div></div></section>
+    <section className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
+      {error && <p role="alert" className="rounded-lg border border-destructive/40 p-4 text-destructive">{error}</p>}
+      {loading ? <p className="py-12 text-muted-foreground">Loading published game zones...</p> : filtered.length === 0 ? <div className="rounded-2xl border border-dashed p-12 text-center"><h2 className="text-xl font-semibold">No published game zones</h2><p className="mt-2 text-muted-foreground">There are no live venues matching this search. New venues appear after an administrator configures and publishes them.</p></div> : <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{filtered.map((zone) => <article key={zone.id} className="rounded-2xl border bg-card p-6"><div className="mb-6 flex h-32 items-center justify-center rounded-xl bg-muted text-4xl">🎮</div><p className="text-sm text-muted-foreground">{zone.city || zone.address || "Location not provided"}</p><h2 className="mt-1 text-xl font-semibold">{zone.name}</h2><p className="mt-2 line-clamp-3 min-h-12 text-sm text-muted-foreground">{zone.description || "Venue information is being added."}</p><div className="mt-5 flex items-center justify-between gap-2 text-sm"><span>{zone.onlineSeats} online of {zone.totalSeats} configured</span><span>{zone.fromHourlyRateMinor === null ? "No seats listed" : `${money(zone.fromHourlyRateMinor)} / hr`}</span></div><Link href={`/gamingzone/${zone.slug}`} className="mt-5 inline-flex w-full justify-center rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground">View seats</Link></article>)}</div>}
+    </section>
+  </main>;
 }

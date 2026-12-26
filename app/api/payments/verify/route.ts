@@ -2,6 +2,9 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { isRazorpayConfigured } from "@/lib/payment";
 import { getAuthenticatedUser } from "@/lib/server-auth";
+import { createServiceClient } from "@/lib/server-auth";
+import { createUserServerClient } from "@/lib/user-server-client";
+import { writeAdminEvent } from "@/lib/admin-events";
 
 export async function POST(request: Request) {
   const user = await getAuthenticatedUser(request);
@@ -66,6 +69,31 @@ export async function POST(request: Request) {
     const order = await orderResponse.json();
     if (order.notes?.userId !== user.id || order.amount !== payment.amount || order.currency !== payment.currency) {
       return NextResponse.json({ error: "Payment does not match this account or order." }, { status: 403 });
+    }
+
+    if (typeof order.notes?.bookingId === "string") {
+      const userClient = createUserServerClient(request);
+      const { data: booking, error: bookingError } = await userClient.from("bookings")
+        .select("id,total_amount_minor,customer_id").eq("id", order.notes.bookingId).maybeSingle();
+      if (bookingError || !booking || booking.customer_id !== user.id || Number(booking.total_amount_minor) !== payment.amount) {
+        return NextResponse.json({ error: "Booking does not match this payment." }, { status: 403 });
+      }
+      const payloadHash = crypto.createHash("sha256").update(JSON.stringify({ razorpay_order_id, razorpay_payment_id, amount: payment.amount })).digest("hex");
+      const service = createServiceClient();
+      const { error: recordError } = await service.rpc("record_verified_razorpay_payment", {
+        p_booking: booking.id,
+        p_order: razorpay_order_id,
+        p_payment: razorpay_payment_id,
+        p_amount: payment.amount,
+        p_event: `checkout.verify.${razorpay_payment_id}`,
+        p_sha256: payloadHash,
+      });
+      if (recordError) return NextResponse.json({ error: recordError.message }, { status: 409 });
+      try {
+        await writeAdminEvent(service, user.id, "payment.captured", booking.id, { provider: "RAZORPAY", paymentId: razorpay_payment_id, amountMinor: payment.amount });
+      } catch {
+        return NextResponse.json({ error: "Payment was verified, but its event could not be queued." }, { status: 503 });
+      }
     }
 
     return NextResponse.json({
