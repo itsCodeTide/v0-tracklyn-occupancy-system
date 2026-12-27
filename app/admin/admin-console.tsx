@@ -11,18 +11,17 @@ type Overview = { users: number; venues: number; bookings: number; capturedPayme
 type Venue = { id: string; name: string; city: string; status: string; approval_status: string };
 type AdminUser = { id: string; email: string; full_name: string; role: string; account_status: string };
 type Booking = { id: string; reference: string; customer_email_snapshot: string; status: string; payment_status: string; total_amount_minor: number; starts_at: string };
-type AppBooking = { id: string; item_type: string; title: string; booking_date: string; booking_time: string; booking_status: string; payment_status: string; total_price_minor: number; selected_seats: unknown[]; profiles: { email: string; full_name: string } | null };
 type Station = { id: string; venue_id: string; name: string; station_code: string; category: string; hourly_rate_minor: number; status: string; min_duration_minutes: number; max_duration_minutes: number };
 type Cafe = { id: string; name: string; slug: string; owner_name: string; owner_email: string; contact_phone: string | null; city: string; status: string; verification_status: string };
 type CafeReservation = { id: string; reference: string; customer_name_snapshot: string; customer_email_snapshot: string; starts_at: string; party_size: number; status: string; cafes: { name: string } | null };
 type MenuItem = { id: string; cafe_id: string; name: string; description: string; category: string; price_minor: number; is_available: boolean };
-type AdminData = { overview: Overview | null; venues: Venue[]; users: AdminUser[]; bookings: Booking[]; appBookings: AppBooking[]; stations: Station[]; cafes: Cafe[]; cafeReservations: CafeReservation[] };
+type AdminData = { overview: Overview | null; venues: Venue[]; users: AdminUser[]; bookings: Booking[]; stations: Station[]; cafes: Cafe[]; cafeReservations: CafeReservation[] };
 
 const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
 
 export default function AdminPage() {
   const { user, profile, loading, signOut } = useAdminAuth();
-  const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], appBookings: [], stations: [], cafes: [], cafeReservations: [] });
+  const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], stations: [], cafes: [], cafeReservations: [] });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
@@ -53,7 +52,7 @@ export default function AdminPage() {
     setMessage("");
     try {
       const result = await api("/api/admin/overview");
-      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, appBookings: result.appBookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations });
+      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations });
       setImageVenueId((current) => current || result.venuesList[0]?.id || "");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load admin data.");
@@ -152,11 +151,6 @@ export default function AdminPage() {
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map(([label, value]) => <article key={label} className="rounded-xl border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></article>)}
         <article className="rounded-xl border bg-card p-5 sm:col-span-2 lg:col-span-4"><p className="text-sm text-muted-foreground">Captured gross (from persisted payment rows)</p><p className="mt-2 text-2xl font-bold">{money(data.overview?.grossCapturedMinor ?? 0)}</p></article>
-      </section>
-
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Customer bookings</h2><p className="text-sm text-muted-foreground">Bookings from gaming zones, events, tournaments, and cafes, stored in Supabase.</p></div>
-        {data.appBookings.length === 0 ? <p className="text-sm text-muted-foreground">No customer bookings yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b text-muted-foreground"><th className="py-2 pr-3">Customer</th><th className="py-2 pr-3">Item</th><th className="py-2 pr-3">Date / time</th><th className="py-2 pr-3">Seats</th><th className="py-2 pr-3">Booking</th><th className="py-2 pr-3">Payment</th><th className="py-2">Amount</th></tr></thead><tbody>{data.appBookings.map((booking) => <tr key={booking.id} className="border-b last:border-0"><td className="py-3 pr-3">{booking.profiles?.full_name || booking.profiles?.email || "Customer"}</td><td className="py-3 pr-3">{booking.title}<span className="ml-2 text-xs text-muted-foreground">{booking.item_type}</span></td><td className="py-3 pr-3">{booking.booking_date} {booking.booking_time}</td><td className="py-3 pr-3">{booking.selected_seats?.length || "—"}</td><td className="py-3 pr-3">{booking.booking_status}</td><td className="py-3 pr-3">{booking.payment_status}</td><td className="py-3">{money(booking.total_price_minor)}</td></tr>)}</tbody></table></div>}
       </section>
 
       <section className="space-y-4 rounded-xl border bg-card p-5">

@@ -149,16 +149,9 @@ export interface Notification {
   userId: string;
   title: string;
   message: string;
-  type: "booking" | "payment" | "promo" | "system" | "event" | "tournament" | "refund" | "session";
+  type: "booking" | "payment" | "promo" | "system";
   isRead: boolean;
   createdAt: Timestamp;
-}
-
-export interface AppFavorite {
-  userId: string;
-  itemType: BookingItemType;
-  itemId: string;
-  createdAt: string;
 }
 
 export interface ContactMessage {

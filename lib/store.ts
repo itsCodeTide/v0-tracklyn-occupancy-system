@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type {
-  AppBooking, AppFavorite, AppPayment, AppUser, BookingItemType, CheckoutItem, Notification, PaymentOption,
-  SavedPaymentMethod, Seat, UserProfile, UserProfileData, UserSettingsData,
+  AppBooking, AppPayment, AppUser, CheckoutItem, PaymentOption, SavedPaymentMethod, Seat,
+  UserProfile, UserProfileData, UserSettingsData,
 } from "./types";
 import { supabase } from "./supabase";
 
@@ -47,8 +47,7 @@ export const useBookingStore = create<BookingDraftState>((set, get) => ({
 }));
 
 interface AppDataState {
-  profiles: Record<string, UserProfileData>; settings: Record<string, UserSettingsData>; bookings: AppBooking[];
-  payments: AppPayment[]; notifications: Notification[]; favorites: AppFavorite[];
+  profiles: Record<string, UserProfileData>; settings: Record<string, UserSettingsData>; bookings: AppBooking[]; payments: AppPayment[];
   initializeUser: (uid: string, email?: string | null, fullName?: string | null) => void;
   hydrateUserProfile: (uid: string, profile: Partial<UserProfileData>) => void;
   updateUserProfile: (uid: string, updates: Partial<UserProfileData>) => Promise<void>;
@@ -57,16 +56,15 @@ interface AppDataState {
   removeSavedPaymentMethod: (uid: string, methodId: string) => Promise<void>;
   addBooking: (booking: Omit<AppBooking, "id" | "createdAt">) => Promise<AppBooking>;
   updateBookingStatus: (bookingId: string, status: AppBooking["bookingStatus"]) => Promise<void>;
-  toggleFavorite: (uid: string, itemType: BookingItemType, itemId: string) => Promise<void>;
-  markNotificationRead: (notificationId: string) => Promise<void>;
-  replaceAccountData: (uid: string, preferences: Record<string, unknown> | null, rows: Record<string, unknown>[], paymentRows: Record<string, unknown>[], notificationRows: Record<string, unknown>[], favoriteRows: Record<string, unknown>[]) => void;
+  addPayment: (payment: Omit<AppPayment, "id" | "createdAt">) => Promise<AppPayment>;
+  replaceAccountData: (uid: string, preferences: Record<string, unknown> | null, rows: Record<string, unknown>[], paymentRows: Record<string, unknown>[]) => void;
   getUserProfile: (uid: string, email?: string | null, fullName?: string | null) => UserProfileData;
   getUserSettings: (uid: string) => UserSettingsData; getUserBookings: (uid: string) => AppBooking[];
   getUserPayments: (uid: string) => AppPayment[]; getBookedSeatIds: (itemType: AppBooking["itemType"], itemId: string, bookingDate: string, bookingTime: string) => string[];
 }
 
 export const useAppStore = create<AppDataState>()((set, get) => ({
-  profiles: {}, settings: {}, bookings: [], payments: [], notifications: [], favorites: [],
+  profiles: {}, settings: {}, bookings: [], payments: [],
   initializeUser: (uid, email, fullName) => set((state) => ({
     profiles: { ...state.profiles, [uid]: state.profiles[uid] || defaultProfile(email || "", fullName || "Player One") },
     settings: { ...state.settings, [uid]: state.settings[uid] || defaultSettings() },
@@ -130,26 +128,19 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
     if (error) throw error;
     set((state) => ({ bookings: state.bookings.map((booking) => booking.id === bookingId ? { ...booking, bookingStatus: status } : booking) }));
   },
-  toggleFavorite: async (uid, itemType, itemId) => {
+  addPayment: async (payment) => {
     if (!supabase) throw new Error("Supabase configuration is missing.");
-    const existing = get().favorites.find((favorite) => favorite.userId === uid && favorite.itemType === itemType && favorite.itemId === itemId);
-    if (existing) {
-      const { error } = await supabase.from("app_favorites").delete().eq("user_id", uid).eq("item_type", itemType).eq("item_id", itemId);
-      if (error) throw error;
-      set((state) => ({ favorites: state.favorites.filter((favorite) => !(favorite.userId === uid && favorite.itemType === itemType && favorite.itemId === itemId)) }));
-      return;
-    }
-    const { data, error } = await supabase.from("app_favorites").insert({ user_id: uid, item_type: itemType, item_id: itemId }).select("created_at").single();
+    const { data, error } = await supabase.from("app_payments").insert({
+      user_id: payment.userId, booking_id: payment.bookingId, amount_minor: Math.round(payment.amount * 100),
+      payment_method: payment.paymentMethod, payment_status: payment.paymentStatus, transaction_ref: payment.transactionRef ?? null,
+      provider_order_id: payment.providerOrderId ?? null, provider_name: payment.providerName,
+    }).select("*").single();
     if (error) throw error;
-    set((state) => ({ favorites: [...state.favorites, { userId: uid, itemType, itemId, createdAt: data.created_at }] }));
+    const result: AppPayment = { ...payment, id: data.id, createdAt: data.created_at };
+    set((state) => ({ payments: [result, ...state.payments] }));
+    return result;
   },
-  markNotificationRead: async (notificationId) => {
-    if (!supabase) throw new Error("Supabase configuration is missing.");
-    const { error } = await supabase.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", notificationId);
-    if (error) throw error;
-    set((state) => ({ notifications: state.notifications.map((item) => item.id === notificationId ? { ...item, isRead: true } : item) }));
-  },
-  replaceAccountData: (uid, preferences, rows, paymentRows, notificationRows, favoriteRows) => {
+  replaceAccountData: (uid, preferences, rows, paymentRows) => {
     const settings = (preferences?.app_settings as UserSettingsData | undefined) || defaultSettings();
     const favoriteGames = (preferences?.favorite_games as string[] | undefined) || settings.favoriteGames;
     const bookings: AppBooking[] = rows.map((row) => ({
@@ -167,20 +158,9 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
       transactionRef: row.transaction_ref ? String(row.transaction_ref) : undefined, providerOrderId: row.provider_order_id ? String(row.provider_order_id) : undefined,
       providerName: row.provider_name as AppPayment["providerName"], createdAt: String(row.created_at),
     }));
-    const notificationTypes: Record<string, Notification["type"]> = {
-      BOOKING: "booking", PAYMENT: "payment", REFUND: "refund", SESSION: "session",
-      TOURNAMENT: "tournament", EVENT: "event", SYSTEM: "system",
-    };
-    const notifications: Notification[] = notificationRows.map((row) => ({
-      id: String(row.id), userId: uid, title: String(row.title), message: String(row.body),
-      type: notificationTypes[String(row.kind)] || "system", isRead: Boolean(row.read_at), createdAt: String(row.created_at),
-    }));
-    const favorites: AppFavorite[] = favoriteRows.map((row) => ({
-      userId: uid, itemType: row.item_type as BookingItemType, itemId: String(row.item_id), createdAt: String(row.created_at),
-    }));
     set((state) => ({
       profiles: state.profiles[uid] ? { ...state.profiles, [uid]: { ...state.profiles[uid], favoriteGames } } : state.profiles,
-      settings: { ...state.settings, [uid]: { ...settings, favoriteGames } }, bookings, payments, notifications, favorites,
+      settings: { ...state.settings, [uid]: { ...settings, favoriteGames } }, bookings, payments,
     }));
   },
   getUserProfile: (uid, email, fullName) => get().profiles[uid] || defaultProfile(email || "", fullName || "Player One"),

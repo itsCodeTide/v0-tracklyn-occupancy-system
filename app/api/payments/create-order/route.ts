@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getPublicPaymentConfig, isRazorpayConfigured } from "@/lib/payment";
-import { getCustomerContext } from "@/lib/server-auth";
 
 export async function POST(request: Request) {
   if (!isRazorpayConfigured()) {
@@ -11,17 +10,11 @@ export async function POST(request: Request) {
   }
 
   try {
-    const context = await getCustomerContext(request);
-    if ("error" in context) return NextResponse.json({ error: context.error }, { status: context.status });
     const body = await request.json();
-    const bookingId = String(body.bookingId || "");
-    if (!bookingId) return NextResponse.json({ error: "A booking is required." }, { status: 400 });
-    const { data: booking, error: bookingError } = await context.client.from("app_bookings")
-      .select("id,user_id,total_price_minor,booking_status,payment_status")
-      .eq("id", bookingId).eq("user_id", context.userId).maybeSingle();
-    if (bookingError) throw bookingError;
-    if (!booking || booking.booking_status !== "pending" || booking.payment_status !== "pending" || Number(booking.total_price_minor) <= 0) {
-      return NextResponse.json({ error: "This booking is not available for payment." }, { status: 409 });
+    const amount = Number(body.amount || 0);
+
+    if (!amount || amount <= 0) {
+      return NextResponse.json({ error: "A valid amount is required." }, { status: 400 });
     }
 
     const credentials = Buffer.from(
@@ -29,10 +22,10 @@ export async function POST(request: Request) {
     ).toString("base64");
 
     const payload = {
-      amount: Number(booking.total_price_minor),
+      amount: Math.round(amount * 100),
       currency: "INR",
       receipt: body.receipt || `trk_${Date.now()}`,
-      notes: { bookingId },
+      notes: body.notes || {},
     };
 
     const response = await fetch("https://api.razorpay.com/v1/orders", {
@@ -54,10 +47,6 @@ export async function POST(request: Request) {
     }
 
     const order = await response.json();
-    const { error: saveOrderError } = await context.client.from("app_bookings")
-      .update({ provider_order_id: order.id }).eq("id", bookingId).eq("user_id", context.userId)
-      .eq("booking_status", "pending").eq("payment_status", "pending");
-    if (saveOrderError) throw saveOrderError;
     return NextResponse.json({
       provider: "razorpay",
       order,
