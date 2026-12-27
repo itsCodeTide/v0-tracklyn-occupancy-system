@@ -20,7 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { usePublicCatalog } from "@/lib/use-public-catalog";
+import { tournaments } from "@/lib/seed-data";
 import { useBookingStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
@@ -28,7 +28,6 @@ import { format } from "date-fns";
 
 export default function TournamentDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const { tournaments, loading: catalogLoading } = usePublicCatalog();
   const router = useRouter();
   const { user } = useAuth();
   const { setCurrentItem, setQuantity, setBookingDate, setBookingTime, clearSeats } = useBookingStore();
@@ -36,7 +35,6 @@ export default function TournamentDetailPage({ params }: { params: Promise<{ slu
   const tournament = tournaments.find((t) => t.slug === slug);
 
   if (!tournament) {
-    if (catalogLoading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading tournament…</div>;
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">

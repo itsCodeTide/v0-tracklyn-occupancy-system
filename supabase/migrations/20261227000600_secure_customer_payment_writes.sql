@@ -50,7 +50,7 @@ language plpgsql security definer set search_path=pg_catalog,public as $$
 declare b public.app_bookings%rowtype; payment_id uuid;
 begin
   if auth.role()<>'service_role' then raise exception 'Server authorization required.' using errcode='42501'; end if;
-  if p_provider not in ('razorpay','demo') or p_payment_method not in ('gpay','upi','qr','phonepe','paytm','card','netbanking','wallet')
+  if p_provider not in ('razorpay','demo') or p_payment_method not in ('upi','card','netbanking','wallet')
      or p_transaction_ref is null or char_length(p_transaction_ref) not between 1 and 200 then
     raise exception 'Payment details are invalid.' using errcode='22023';
   end if;

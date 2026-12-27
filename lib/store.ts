@@ -115,7 +115,7 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
     const { data, error } = await supabase.from("app_bookings").insert({
       user_id: booking.userId, item_id: booking.itemId, item_type: booking.itemType, title: booking.title,
       image: booking.image, location: booking.location ?? null, booking_date: booking.bookingDate, booking_time: booking.bookingTime,
-      selected_seats: booking.selectedSeats, order_items: booking.orderItems ?? [], quantity: booking.quantity, total_price_minor: Math.round(booking.totalPrice * 100),
+      selected_seats: booking.selectedSeats, quantity: booking.quantity, total_price_minor: Math.round(booking.totalPrice * 100),
       booking_status: booking.bookingStatus, payment_status: booking.paymentStatus, payment_method: booking.paymentMethod,
       transaction_ref: booking.transactionRef ?? null, provider_order_id: booking.providerOrderId ?? null,
     }).select("*").single();
@@ -157,7 +157,6 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
       title: String(row.title), image: String(row.image || ""), location: row.location ? String(row.location) : undefined,
       bookingDate: String(row.booking_date).slice(0, 10), bookingTime: String(row.booking_time),
       selectedSeats: (row.selected_seats as Seat[]) || [], quantity: Number(row.quantity), totalPrice: Number(row.total_price_minor) / 100,
-      orderItems: (row.order_items as AppBooking["orderItems"]) || [],
       bookingStatus: row.booking_status as AppBooking["bookingStatus"], paymentStatus: row.payment_status as AppBooking["paymentStatus"],
       paymentMethod: (row.payment_method as PaymentOption) || "upi", transactionRef: row.transaction_ref ? String(row.transaction_ref) : undefined,
       providerOrderId: row.provider_order_id ? String(row.provider_order_id) : undefined, createdAt: String(row.created_at),

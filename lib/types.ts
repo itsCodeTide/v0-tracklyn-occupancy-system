@@ -203,7 +203,6 @@ export interface CheckoutItem {
   price: number;
   location?: string;
   subtitle?: string;
-  orderItems?: Array<{ itemId: string; title: string; unitPrice: number; quantity: number }>;
 }
 
 export interface AppBooking {
@@ -217,7 +216,6 @@ export interface AppBooking {
   bookingDate: string;
   bookingTime: string;
   selectedSeats: Seat[];
-  orderItems?: Array<{ itemId: string; title: string; unitPrice: number; quantity: number }>;
   quantity: number;
   totalPrice: number;
   bookingStatus: "pending" | "confirmed" | "cancelled" | "completed";

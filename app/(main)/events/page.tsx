@@ -15,13 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { usePublicCatalog } from "@/lib/use-public-catalog";
+import { events } from "@/lib/seed-data";
 import { format } from "date-fns";
 
 const categories = ["All Categories", "Expo", "Meetup", "Social", "Workshop"];
 
 export default function EventsPage() {
-  const { events } = usePublicCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [sortBy, setSortBy] = useState("date");
@@ -53,7 +52,7 @@ export default function EventsPage() {
     }
 
     return filtered;
-  }, [events, searchQuery, selectedCategory, sortBy]);
+  }, [searchQuery, selectedCategory, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">

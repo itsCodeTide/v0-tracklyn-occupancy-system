@@ -29,7 +29,7 @@ import { SeatSelector } from "@/components/seat-selector";
 import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
 import { useSeatAvailability } from "@/lib/use-seat-availability";
-import { usePublicCatalog } from "@/lib/use-public-catalog";
+import { gamingZones } from "@/lib/seed-data";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -50,7 +50,6 @@ export default function GamingZoneDetailPage({
   const router = useRouter();
   const { user } = useAuth();
   const { slug } = use(params);
-  const { gamingZones, loading: catalogLoading } = usePublicCatalog();
   const zone = gamingZones.find((item) => item.slug === slug);
   const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
   const {
@@ -106,7 +105,6 @@ export default function GamingZoneDetailPage({
   }, [zone, bookingDate, selectedSlot, getBookedSeatIds, sharedSeatIds]);
 
   if (!zone) {
-    if (catalogLoading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading game zone…</div>;
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">

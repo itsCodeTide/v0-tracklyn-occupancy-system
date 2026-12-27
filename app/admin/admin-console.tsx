@@ -11,19 +11,18 @@ type Overview = { users: number; venues: number; bookings: number; capturedPayme
 type Venue = { id: string; name: string; city: string; status: string; approval_status: string };
 type AdminUser = { id: string; email: string; full_name: string; role: string; account_status: string };
 type Booking = { id: string; reference: string; customer_email_snapshot: string; status: string; payment_status: string; total_amount_minor: number; starts_at: string };
-type AppBooking = { id: string; item_type: string; title: string; booking_date: string; booking_time: string; booking_status: string; payment_status: string; total_price_minor: number; selected_seats: unknown[]; order_items: Array<{ title: string; quantity: number; unitPrice: number }>; profiles: { email: string; full_name: string } | null };
+type AppBooking = { id: string; item_type: string; title: string; booking_date: string; booking_time: string; booking_status: string; payment_status: string; total_price_minor: number; selected_seats: unknown[]; profiles: { email: string; full_name: string } | null };
 type Station = { id: string; venue_id: string; name: string; station_code: string; category: string; hourly_rate_minor: number; status: string; min_duration_minutes: number; max_duration_minutes: number };
 type Cafe = { id: string; name: string; slug: string; owner_name: string; owner_email: string; contact_phone: string | null; city: string; status: string; verification_status: string };
-type AdminEvent = { id: string; title: string; slug: string; starts_at: string; status: string; location: string };
 type CafeReservation = { id: string; reference: string; customer_name_snapshot: string; customer_email_snapshot: string; starts_at: string; party_size: number; status: string; cafes: { name: string } | null };
 type MenuItem = { id: string; cafe_id: string; name: string; description: string; category: string; price_minor: number; is_available: boolean };
-type AdminData = { overview: Overview | null; venues: Venue[]; users: AdminUser[]; bookings: Booking[]; appBookings: AppBooking[]; stations: Station[]; cafes: Cafe[]; cafeReservations: CafeReservation[]; events: AdminEvent[] };
+type AdminData = { overview: Overview | null; venues: Venue[]; users: AdminUser[]; bookings: Booking[]; appBookings: AppBooking[]; stations: Station[]; cafes: Cafe[]; cafeReservations: CafeReservation[] };
 
 const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
 
 export default function AdminPage() {
   const { user, profile, loading, signOut } = useAdminAuth();
-  const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], appBookings: [], stations: [], cafes: [], cafeReservations: [], events: [] });
+  const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], appBookings: [], stations: [], cafes: [], cafeReservations: [] });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
@@ -36,7 +35,6 @@ export default function AdminPage() {
   const [selectedCafeId, setSelectedCafeId] = useState("");
   const [menuForm, setMenuForm] = useState({ name: "", category: "other", price: "", description: "" });
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
-  const [eventForm, setEventForm] = useState({ title: "", slug: "", category: "Expo", location: "", startsAt: "", price: "0", totalSeats: "50", description: "", imageUrl: "", status: "DRAFT" });
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const { data: { session } } = await adminSupabase?.auth.getSession() ?? { data: { session: null } };
@@ -55,8 +53,7 @@ export default function AdminPage() {
     setMessage("");
     try {
       const result = await api("/api/admin/overview");
-      const eventResult = await api("/api/admin/events");
-      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, appBookings: result.appBookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations, events: eventResult.events });
+      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, appBookings: result.appBookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations });
       setImageVenueId((current) => current || result.venuesList[0]?.id || "");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to load admin data.");
@@ -121,7 +118,6 @@ export default function AdminPage() {
       if (path === "/api/admin/users/invite") setInviteForm({ email: "", fullName: "", role: "CUSTOMER" });
       if (path === "/api/admin/cafes") setCafeForm({ name: "", slug: "", ownerName: "", ownerEmail: "", phone: "", city: "", address: "" });
       if (path === "/api/admin/cafes/menu") setMenuForm({ name: "", category: "other", price: "", description: "" });
-      if (path === "/api/admin/events") setEventForm({ title: "", slug: "", category: "Expo", location: "", startsAt: "", price: "0", totalSeats: "50", description: "", imageUrl: "", status: "DRAFT" });
       await load();
       setMessage(success);
       return result;
@@ -153,24 +149,6 @@ export default function AdminPage() {
       {message && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">{message}</div>}
       <ContentManagement />
 
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Events</h2><p className="text-sm text-muted-foreground">Published events appear in the customer events catalog.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/events", { ...eventForm, priceMinor: Math.round(Number(eventForm.price) * 100), totalSeats: Number(eventForm.totalSeats) }, "Event saved to Supabase."); }}>
-          <input required maxLength={160} placeholder="Event title" value={eventForm.title} onChange={(event) => setEventForm({ ...eventForm, title: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Slug (optional)" value={eventForm.slug} onChange={(event) => setEventForm({ ...eventForm, slug: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input required placeholder="Category" value={eventForm.category} onChange={(event) => setEventForm({ ...eventForm, category: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Location" value={eventForm.location} onChange={(event) => setEventForm({ ...eventForm, location: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <label className="grid gap-1 text-xs text-muted-foreground">Starts at<input required type="datetime-local" value={eventForm.startsAt} onChange={(event) => setEventForm({ ...eventForm, startsAt: event.target.value })} className="rounded border bg-background px-3 py-2 text-sm text-foreground" /></label>
-          <input required type="number" min="0" step="0.01" placeholder="Price (INR)" value={eventForm.price} onChange={(event) => setEventForm({ ...eventForm, price: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input required type="number" min="1" placeholder="Seat capacity" value={eventForm.totalSeats} onChange={(event) => setEventForm({ ...eventForm, totalSeats: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Image URL (https)" value={eventForm.imageUrl} onChange={(event) => setEventForm({ ...eventForm, imageUrl: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <select value={eventForm.status} onChange={(event) => setEventForm({ ...eventForm, status: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="DRAFT">Draft</option><option value="PUBLISHED">Publish</option></select>
-          <textarea placeholder="Description" value={eventForm.description} onChange={(event) => setEventForm({ ...eventForm, description: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
-          <button disabled={busy} className="cursor-pointer rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Save event</button>
-        </form>
-        {data.events.length > 0 && <div className="divide-y">{data.events.map((event) => <div key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"><span>{event.title} · {event.location || "No location"} · {new Date(event.starts_at).toLocaleString()}</span><div className="flex items-center gap-2"><span className="text-muted-foreground">{event.status}</span>{event.status !== "PUBLISHED" && <button disabled={busy} onClick={() => void mutate("/api/admin/events", { eventId: event.id, status: "PUBLISHED" })} className="cursor-pointer rounded border px-3 py-1">Publish</button>}{event.status === "PUBLISHED" && <button disabled={busy} onClick={() => void mutate("/api/admin/events", { eventId: event.id, status: "DRAFT" })} className="cursor-pointer rounded border px-3 py-1">Unpublish</button>}</div></div>)}</div>}
-      </section>
-
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map(([label, value]) => <article key={label} className="rounded-xl border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></article>)}
         <article className="rounded-xl border bg-card p-5 sm:col-span-2 lg:col-span-4"><p className="text-sm text-muted-foreground">Captured gross (from persisted payment rows)</p><p className="mt-2 text-2xl font-bold">{money(data.overview?.grossCapturedMinor ?? 0)}</p></article>
@@ -178,7 +156,7 @@ export default function AdminPage() {
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
         <div><h2 className="text-xl font-semibold">Customer bookings</h2><p className="text-sm text-muted-foreground">Bookings from gaming zones, events, tournaments, and cafes, stored in Supabase.</p></div>
-        {data.appBookings.length === 0 ? <p className="text-sm text-muted-foreground">No customer bookings yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b text-muted-foreground"><th className="py-2 pr-3">Customer</th><th className="py-2 pr-3">Item</th><th className="py-2 pr-3">Date / time</th><th className="py-2 pr-3">Seats / order items</th><th className="py-2 pr-3">Booking</th><th className="py-2 pr-3">Payment</th><th className="py-2">Amount</th></tr></thead><tbody>{data.appBookings.map((booking) => <tr key={booking.id} className="border-b last:border-0"><td className="py-3 pr-3">{booking.profiles?.full_name || booking.profiles?.email || "Customer"}</td><td className="py-3 pr-3">{booking.title}<span className="ml-2 text-xs text-muted-foreground">{booking.item_type}</span></td><td className="py-3 pr-3">{booking.booking_date} {booking.booking_time}</td><td className="py-3 pr-3">{booking.selected_seats?.length ? booking.selected_seats.length : booking.order_items?.map((item) => `${item.quantity}× ${item.title}`).join(", ") || "—"}</td><td className="py-3 pr-3">{booking.booking_status}</td><td className="py-3 pr-3">{booking.payment_status}</td><td className="py-3">{money(booking.total_price_minor)}</td></tr>)}</tbody></table></div>}
+        {data.appBookings.length === 0 ? <p className="text-sm text-muted-foreground">No customer bookings yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead><tr className="border-b text-muted-foreground"><th className="py-2 pr-3">Customer</th><th className="py-2 pr-3">Item</th><th className="py-2 pr-3">Date / time</th><th className="py-2 pr-3">Seats</th><th className="py-2 pr-3">Booking</th><th className="py-2 pr-3">Payment</th><th className="py-2">Amount</th></tr></thead><tbody>{data.appBookings.map((booking) => <tr key={booking.id} className="border-b last:border-0"><td className="py-3 pr-3">{booking.profiles?.full_name || booking.profiles?.email || "Customer"}</td><td className="py-3 pr-3">{booking.title}<span className="ml-2 text-xs text-muted-foreground">{booking.item_type}</span></td><td className="py-3 pr-3">{booking.booking_date} {booking.booking_time}</td><td className="py-3 pr-3">{booking.selected_seats?.length || "—"}</td><td className="py-3 pr-3">{booking.booking_status}</td><td className="py-3 pr-3">{booking.payment_status}</td><td className="py-3">{money(booking.total_price_minor)}</td></tr>)}</tbody></table></div>}
       </section>
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
