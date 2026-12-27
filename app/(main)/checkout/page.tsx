@@ -660,14 +660,13 @@ function CheckoutContent() {
 
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
-            {!liveGatewayReady && (
+            {(!liveGatewayReady || paymentMethod === "qr") && (
               <Card className="border-yellow-500/30 bg-yellow-500/10">
                 <CardContent className="flex items-start gap-3 p-4 text-sm text-yellow-100">
                   <AlertCircle className="mt-0.5 h-4 w-4 text-yellow-300" />
                   <div>
-                    Razorpay is not configured yet, so checkout is running in demo mode. The full
-                    live UPI, GPay, PhonePe, Paytm, and card flow will start working as soon as you
-                    add the payment keys.
+                    Demo booking mode is active. This confirms the booking without charging a payment method.
+                    {!liveGatewayReady && " Add Razorpay keys to enable live payments."}
                   </div>
                 </CardContent>
               </Card>
@@ -993,7 +992,7 @@ function CheckoutContent() {
                 </div>
 
                 <Button className="h-12 w-full text-lg" onClick={handlePayment}>
-                  {liveGatewayReady ? `Pay ${formatCurrency(total)}` : `Complete Demo Pay ${formatCurrency(total)}`}
+                  {!liveGatewayReady || paymentMethod === "qr" ? `Complete Demo Booking ${formatCurrency(total)}` : `Pay ${formatCurrency(total)}`}
                 </Button>
 
                 <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">

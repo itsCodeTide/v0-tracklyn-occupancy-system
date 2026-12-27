@@ -2,9 +2,6 @@ import { NextResponse } from "next/server";
 import { getCustomerContext } from "@/lib/server-auth";
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_PAYMENTS !== "true") {
-    return NextResponse.json({ error: "Demo payments are disabled." }, { status: 403 });
-  }
   try {
     const context = await getCustomerContext(request);
     if ("error" in context) return NextResponse.json({ error: context.error }, { status: context.status });
