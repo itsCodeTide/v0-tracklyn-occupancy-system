@@ -53,7 +53,7 @@ export async function PATCH(request: Request) {
 export async function POST(request: Request) {
   const admin = await getAdminContext(request);
   if ("error" in admin) return NextResponse.json({ error: admin.error }, { status: admin.status });
-  let body: { name?: string; slug?: string; city?: string; address?: string; timezone?: string; contactEmail?: string; contactPhone?: string; opensAt?: string; closesAt?: string; closedWeekdays?: number[] };
+  let body: { name?: string; slug?: string; city?: string; address?: string; timezone?: string; contactEmail?: string; contactPhone?: string; opensAt?: string; closesAt?: string; closedWeekdays?: number[]; gameTitles?: string; amenities?: string };
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request body." }, { status: 400 }); }
   const name = body.name?.trim() ?? "";
   const slug = (body.slug?.trim() || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -62,6 +62,8 @@ export async function POST(request: Request) {
   const timezone = body.timezone?.trim() || "Asia/Kolkata";
   const opensAt = body.opensAt ?? "";
   const closesAt = body.closesAt ?? "";
+  const gameTitles = [...new Set((body.gameTitles ?? "").split(",").map((value) => value.trim()).filter(Boolean))].slice(0, 40);
+  const amenities = [...new Set((body.amenities ?? "").split(",").map((value) => value.trim()).filter(Boolean))].slice(0, 40);
   if (name.length < 2 || name.length > 160 || !slug || slug.length > 160 || city.length > 120 || address.length > 300 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(opensAt) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(closesAt) || closesAt <= opensAt || (body.closedWeekdays ?? []).some((day) => !Number.isInteger(day) || day < 0 || day > 6)) {
     return NextResponse.json({ error: "Check the venue name, city, address, and slug." }, { status: 400 });
   }
@@ -90,6 +92,7 @@ export async function POST(request: Request) {
     // actual stations are added.
     status: "PUBLISHED",
     approval_status: "APPROVED",
+    game_titles: gameTitles,
   }).select("id,name,slug,city,status,approval_status,organization_id").single();
   if (error || !venue) return NextResponse.json({ error: "Organization was created, but the game zone could not be saved. Check its unique slug." }, { status: 409 });
   const closed = new Set(body.closedWeekdays ?? []);
@@ -97,6 +100,10 @@ export async function POST(request: Request) {
     ? { venue_id: venue.id, weekday, is_closed: true, opens_at: null, closes_at: null }
     : { venue_id: venue.id, weekday, is_closed: false, opens_at: opensAt, closes_at: closesAt }));
   if (hoursError) return NextResponse.json({ error: "Game zone was registered, but its opening hours could not be saved. Check the database migration." }, { status: 503 });
+  if (amenities.length) {
+    const { error: facilitiesError } = await admin.client.from("venue_facilities").insert(amenities.map((facility) => ({ venue_id: venue.id, facility })));
+    if (facilitiesError) return NextResponse.json({ error: "Game zone was saved, but amenities could not be saved." }, { status: 503 });
+  }
   await admin.client.from("audit_logs").insert({ actor_id: admin.userId, organization_id: organization.id, action: "venue.registered", target_type: "venue", target_id: venue.id, metadata: { slug } });
   try { await writeAdminEvent(admin.client, admin.userId, "venue.registered", venue.id, { slug, city }); }
   catch (eventError) { return NextResponse.json({ error: eventError instanceof Error ? eventError.message : "Could not record venue event." }, { status: 500 }); }

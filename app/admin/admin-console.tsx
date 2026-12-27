@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Gamepad2, Monitor } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
+import { ContentManagement } from "@/app/admin/content-management";
 
 type Overview = { users: number; venues: number; bookings: number; capturedPayments: number; grossCapturedMinor: number };
 type Venue = { id: string; name: string; city: string; status: string; approval_status: string };
@@ -23,10 +24,10 @@ export default function AdminPage() {
   const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], stations: [], cafes: [], cafeReservations: [] });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00" });
+  const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
   const [imageVenueId, setImageVenueId] = useState("");
   const [venueImage, setVenueImage] = useState<File | null>(null);
-  const [stationForm, setStationForm] = useState({ venueId: "", stationCode: "", name: "", category: "PC", hourlyRate: "", minDuration: "60", maxDuration: "480" });
+  const [stationForm, setStationForm] = useState({ venueId: "", stationCode: "", name: "", category: "PC", hourlyRate: "", minDuration: "60", maxDuration: "480", specs: "" });
   const [bookingForm, setBookingForm] = useState({ customerEmail: "", stationId: "", startsAt: "", endsAt: "" });
   const [inviteForm, setInviteForm] = useState({ email: "", fullName: "", role: "CUSTOMER" });
   const [cafeForm, setCafeForm] = useState({ name: "", slug: "", ownerName: "", ownerEmail: "", phone: "", city: "", address: "" });
@@ -80,6 +81,7 @@ export default function AdminPage() {
     } finally { setBusy(false); }
   };
 
+
   useEffect(() => {
     if (profile?.role === "SUPER_ADMIN" && profile.accountStatus === "ACTIVE") void load();
   }, [profile?.role, profile?.accountStatus, load]);
@@ -109,8 +111,8 @@ export default function AdminPage() {
     try {
       const result = await api(path, { method: "POST", body: JSON.stringify(body) });
       setMessage(success);
-      if (path === "/api/admin/venues") setVenueForm({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00" });
-      if (path === "/api/admin/stations") setStationForm((form) => ({ ...form, stationCode: "", name: "" }));
+      if (path === "/api/admin/venues") setVenueForm({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
+      if (path === "/api/admin/stations") setStationForm((form) => ({ ...form, stationCode: "", name: "", specs: "" }));
       if (path === "/api/admin/bookings/create") setBookingForm((form) => ({ ...form, stationId: "", startsAt: "", endsAt: "" }));
       if (path === "/api/admin/users/invite") setInviteForm({ email: "", fullName: "", role: "CUSTOMER" });
       if (path === "/api/admin/cafes") setCafeForm({ name: "", slug: "", ownerName: "", ownerEmail: "", phone: "", city: "", address: "" });
@@ -144,6 +146,8 @@ export default function AdminPage() {
         <div className="flex flex-wrap gap-2"><Link href="/gamingzone" className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">Explore gaming zones</Link><Link href="/cafe" className="rounded-lg border px-4 py-2 text-sm hover:bg-muted">Explore cafes</Link><button onClick={() => void load()} disabled={busy} className="rounded-lg border px-4 py-2 text-sm hover:bg-muted disabled:opacity-50">{busy ? "Loading…" : "Refresh"}</button></div>
       </header>
       {message && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">{message}</div>}
+      <ContentManagement />
+
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map(([label, value]) => <article key={label} className="rounded-xl border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></article>)}
         <article className="rounded-xl border bg-card p-5 sm:col-span-2 lg:col-span-4"><p className="text-sm text-muted-foreground">Captured gross (from persisted payment rows)</p><p className="mt-2 text-2xl font-bold">{money(data.overview?.grossCapturedMinor ?? 0)}</p></article>
@@ -159,7 +163,9 @@ export default function AdminPage() {
           <input placeholder="Timezone" value={venueForm.timezone} onChange={(event) => setVenueForm({ ...venueForm, timezone: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <label className="grid gap-1 text-xs text-muted-foreground">Open<input required type="time" value={venueForm.opensAt} onChange={(event) => setVenueForm({ ...venueForm, opensAt: event.target.value })} className="rounded border bg-background px-3 py-2 text-sm text-foreground" /></label>
           <label className="grid gap-1 text-xs text-muted-foreground">Close<input required type="time" value={venueForm.closesAt} onChange={(event) => setVenueForm({ ...venueForm, closesAt: event.target.value })} className="rounded border bg-background px-3 py-2 text-sm text-foreground" /></label>
-          <button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Register game zone</button>
+          <input placeholder="Available games (comma separated)" value={venueForm.gameTitles} onChange={(event) => setVenueForm({ ...venueForm, gameTitles: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
+          <input placeholder="Amenities (comma separated)" value={venueForm.amenities} onChange={(event) => setVenueForm({ ...venueForm, amenities: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
+          <button disabled={busy} className="cursor-pointer rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Register game zone</button>
         </form>
       </section>
 
@@ -174,10 +180,11 @@ export default function AdminPage() {
 
       <section className="space-y-4 rounded-xl border bg-card p-5">
         <div><h2 className="text-xl font-semibold">Seats and stations</h2><p className="text-sm text-muted-foreground">Each seat is a station record. New seats are available and become occupied only when a booking reserves a time.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/stations", { venueId: stationForm.venueId, stationCode: stationForm.stationCode, name: stationForm.name, category: stationForm.category, hourlyRateMinor: Math.round(Number(stationForm.hourlyRate) * 100), minDurationMinutes: Number(stationForm.minDuration), maxDurationMinutes: Number(stationForm.maxDuration) }, "Seat added and available for booking."); }}>
+        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/stations", { venueId: stationForm.venueId, stationCode: stationForm.stationCode, name: stationForm.name, category: stationForm.category, hardwareSpecs: stationForm.specs, hourlyRateMinor: Math.round(Number(stationForm.hourlyRate) * 100), minDurationMinutes: Number(stationForm.minDuration), maxDurationMinutes: Number(stationForm.maxDuration) }, "Seat added and available for booking."); }}>
           <select required value={stationForm.venueId} onChange={(event) => setStationForm({ ...stationForm, venueId: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="">Choose game zone</option>{data.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select>
           <input required maxLength={40} placeholder="Seat code, e.g. A01" value={stationForm.stationCode} onChange={(event) => setStationForm({ ...stationForm, stationCode: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <input placeholder="Display name" value={stationForm.name} onChange={(event) => setStationForm({ ...stationForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" />
+          <input placeholder="Specs, e.g. GPU:RTX 4090, Monitor:240Hz" value={stationForm.specs} onChange={(event) => setStationForm({ ...stationForm, specs: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
           <select value={stationForm.category} onChange={(event) => setStationForm({ ...stationForm, category: event.target.value })} className="rounded border bg-background px-3 py-2">{["PC", "PLAYSTATION", "XBOX", "VR", "RACING_SIMULATOR", "PRIVATE_ROOM", "GENERAL"].map((category) => <option key={category}>{category}</option>)}</select>
           <input required type="number" min="0" step="0.01" placeholder="Hourly price (INR)" value={stationForm.hourlyRate} onChange={(event) => setStationForm({ ...stationForm, hourlyRate: event.target.value })} className="rounded border bg-background px-3 py-2" />
           <input required type="number" min="30" max="720" step="30" aria-label="Minimum duration minutes" value={stationForm.minDuration} onChange={(event) => setStationForm({ ...stationForm, minDuration: event.target.value })} className="rounded border bg-background px-3 py-2" />

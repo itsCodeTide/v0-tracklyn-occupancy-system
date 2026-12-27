@@ -7,7 +7,7 @@ export async function GET() {
   if (!url || !key) return NextResponse.json({ gameZones: [] });
   const client = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: venues, error } = await client.from("venues")
-    .select("id,name,slug,description,address_line,city,state,timezone,venue_images(storage_path,alt_text,sort_order),gaming_stations(id,status,hourly_rate_minor,category)")
+    .select("id,name,slug,description,address_line,city,state,timezone,game_titles,venue_facilities(facility),reviews(rating),venue_images(storage_path,alt_text,sort_order),gaming_stations(id,status,hourly_rate_minor,category)")
     .eq("status", "PUBLISHED").eq("approval_status", "APPROVED").order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: "Could not load game zones." }, { status: 503 });
   const gameZones = (venues ?? []).map((venue) => {
@@ -28,6 +28,10 @@ export async function GET() {
       totalSeats: stations.length,
       onlineSeats: available.length,
       fromHourlyRateMinor: available.length ? Math.min(...available.map((station) => station.hourly_rate_minor)) : null,
+      rating: venue.reviews?.length ? venue.reviews.reduce((sum, review) => sum + Number(review.rating), 0) / venue.reviews.length : null,
+      reviewCount: venue.reviews?.length ?? 0,
+      amenities: (venue.venue_facilities ?? []).map((row) => row.facility),
+      games: venue.game_titles ?? [],
     };
   });
   return NextResponse.json({ gameZones });

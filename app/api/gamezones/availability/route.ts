@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   try { client = createServiceClient(); } catch { return NextResponse.json({ error: "Game zone database is not configured." }, { status: 503 }); }
   const { data: venue } = await client.from("venues").select("id").eq("id", venueId).eq("status", "PUBLISHED").eq("approval_status", "APPROVED").maybeSingle();
   if (!venue) return NextResponse.json({ error: "Game zone not found." }, { status: 404 });
-  const { data: stations, error } = await client.from("gaming_stations").select("id,name,station_code,category,hourly_rate_minor,min_duration_minutes,max_duration_minutes,status")
+  const { data: stations, error } = await client.from("gaming_stations").select("id,name,station_code,category,description,hardware_specs,hourly_rate_minor,min_duration_minutes,max_duration_minutes,status")
     .eq("venue_id", venueId).eq("status", "AVAILABLE").order("station_code");
   if (error) return NextResponse.json({ error: "Could not load seat availability." }, { status: 503 });
   const { data: bookings, error: bookingError } = await client.from("bookings").select("station_id")
