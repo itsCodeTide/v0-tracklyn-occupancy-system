@@ -42,10 +42,10 @@ export default function ProfilePage() {
   const profile = useMemo(
     () =>
       profiles[uid] || {
-        fullName: user.displayName || "Player One",
+        fullName: user.displayName || user.email?.split("@")[0] || "Player",
         email: user.email || "",
         phone: "",
-        city: "Surat",
+        city: "",
         bio: "",
         gamerTag: "@playerone",
         membership: "Free" as const,
@@ -133,7 +133,7 @@ export default function ProfilePage() {
               </div>
               <div className="flex items-center gap-3">
                 <MapPin className="h-4 w-4 text-primary" />
-                <span>{profile.city || "Surat"}</span>
+                <span>{profile.city || "Add your city in settings"}</span>
               </div>
               <p className="rounded-xl bg-background/40 p-4 text-muted-foreground">
                 {profile.bio}

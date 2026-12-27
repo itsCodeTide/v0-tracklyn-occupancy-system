@@ -20,11 +20,11 @@ const defaultProfile = (email = "", fullName = "Player One"): UserProfileData =>
   fullName,
   email,
   phone: "",
-  city: "Surat",
-  bio: "Competitive player, community regular, and always up for the next session.",
+  city: "",
+  bio: "",
   gamerTag: `@${fullName.toLowerCase().replace(/[^a-z0-9]+/g, "") || "playerone"}`,
   membership: "Free",
-  favoriteGames: ["Valorant", "CS2"],
+  favoriteGames: [],
 });
 
 const defaultSettings = (): UserSettingsData => ({
@@ -39,20 +39,12 @@ const defaultSettings = (): UserSettingsData => ({
   showHistory: true,
   preferredPlatform: "pc",
   favoriteGenre: "fps",
-  favoriteGames: ["Valorant", "CS2"],
+  favoriteGames: [],
   steamId: "",
   discordUsername: "",
   riotId: "",
-  walletBalance: 1250,
-  savedPaymentMethods: [
-    {
-      id: "pm_demo_upi",
-      type: "upi",
-      label: "UPI",
-      value: "tracklyn@upi",
-      isDefault: true,
-    },
-  ],
+  walletBalance: 0,
+  savedPaymentMethods: [],
 });
 
 interface AuthState {

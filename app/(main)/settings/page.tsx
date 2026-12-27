@@ -25,7 +25,7 @@ import { useAppStore } from "@/lib/store";
 import { toast } from "sonner";
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, saveCustomerData } = useAuth();
   const uid = user?.uid || "__guest__";
   const profiles = useAppStore((state) => state.profiles);
   const settingsMap = useAppStore((state) => state.settings);
@@ -38,10 +38,10 @@ export default function SettingsPage() {
   const profile = useMemo(
     () =>
       profiles[uid] || {
-        fullName: user?.displayName || "Player One",
+        fullName: user?.displayName || user?.email?.split("@")[0] || "Player",
         email: user?.email || "",
         phone: "",
-        city: "Surat",
+        city: "",
         bio: "",
         gamerTag: "@playerone",
         membership: "Free" as const,
@@ -91,14 +91,25 @@ export default function SettingsPage() {
     );
   }
 
-  const saveProfile = () => {
-    updateUserProfile(user.uid, profileForm);
-    toast.success("Profile updated");
+  const saveProfile = async () => {
+    try {
+      await saveCustomerData(profileForm, settingsForm);
+      updateUserProfile(user.uid, profileForm);
+      updateUserSettings(user.uid, settingsForm);
+      toast.success("Profile saved to your account");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save profile");
+    }
   };
 
-  const savePreferences = () => {
-    updateUserSettings(user.uid, settingsForm);
-    toast.success("Settings saved");
+  const savePreferences = async () => {
+    try {
+      await saveCustomerData(profileForm, settingsForm);
+      updateUserSettings(user.uid, settingsForm);
+      toast.success("Settings saved to your account");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save settings");
+    }
   };
 
   const addPaymentMethod = () => {

@@ -8,6 +8,7 @@ import {
   onAuthStateChanged,
   GoogleAuthProvider,
   signInWithPopup,
+  updateProfile,
   type User,
 } from "firebase/auth";
 import {
@@ -79,6 +80,7 @@ export {
   sendPasswordResetEmail,
   onAuthStateChanged,
   signInWithPopup,
+  updateProfile,
   collection,
   doc,
   getDoc,
