@@ -1,4 +1,7 @@
-import type { Timestamp } from "firebase/firestore";
+import type { User } from "@supabase/supabase-js";
+
+export type AppUser = User & { uid: string; displayName: string | null; photoURL: string | null };
+type Timestamp = string;
 
 export interface UserProfile {
   uid: string;

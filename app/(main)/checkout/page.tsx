@@ -309,13 +309,13 @@ function CheckoutContent() {
     return true;
   };
 
-  const maybeSavePaymentMethod = () => {
+  const maybeSavePaymentMethod = async () => {
     if (!user) {
       return;
     }
 
     if (paymentMethod === "upi" && upiId.trim()) {
-      addSavedPaymentMethod(user.uid, {
+      await addSavedPaymentMethod(user.uid, {
         type: "upi",
         label: "UPI",
         value: upiId.trim(),
@@ -325,7 +325,7 @@ function CheckoutContent() {
     }
 
     if (paymentMethod === "card" && saveCardForLater) {
-      addSavedPaymentMethod(user.uid, {
+      await addSavedPaymentMethod(user.uid, {
         type: "card",
         label: cardBrand,
         value: maskCardNumber(cardNumber),
@@ -335,7 +335,7 @@ function CheckoutContent() {
     }
 
     if (paymentMethod === "netbanking" && saveBankForLater) {
-      addSavedPaymentMethod(user.uid, {
+      await addSavedPaymentMethod(user.uid, {
         type: "netbanking",
         label: "Net Banking",
         value: `${selectedBank} (${netBankingCustomerId.trim()})`,
@@ -344,7 +344,7 @@ function CheckoutContent() {
     }
   };
 
-  const finalizeBooking = ({
+  const finalizeBooking = async ({
     method,
     providerName,
     transactionRef,
@@ -371,7 +371,7 @@ function CheckoutContent() {
       return;
     }
 
-    const booking = addBooking({
+    const booking = await addBooking({
       userId: user.uid,
       itemId: currentItem.id,
       itemType: currentItem.type,
@@ -390,7 +390,7 @@ function CheckoutContent() {
       providerOrderId,
     });
 
-    addPayment({
+    await addPayment({
       userId: user.uid,
       bookingId: booking.id,
       amount: total,
@@ -400,7 +400,7 @@ function CheckoutContent() {
       providerOrderId,
       providerName,
     });
-    maybeSavePaymentMethod();
+    await maybeSavePaymentMethod();
 
     setConfirmedBooking(booking);
     clearBooking();
@@ -410,7 +410,7 @@ function CheckoutContent() {
   const handleDemoPayment = async () => {
     setIsProcessing(true);
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    finalizeBooking({
+    await finalizeBooking({
       method: paymentMethod,
       providerName: "demo",
       transactionRef: `demo_${Date.now()}`,
@@ -490,7 +490,7 @@ function CheckoutContent() {
         }
 
         const verification = await verifyResponse.json();
-        finalizeBooking({
+        await finalizeBooking({
           method: paymentMethod,
           providerName: "razorpay",
           transactionRef: verification.transactionRef,

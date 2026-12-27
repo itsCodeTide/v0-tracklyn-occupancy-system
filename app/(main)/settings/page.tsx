@@ -91,27 +91,27 @@ export default function SettingsPage() {
     );
   }
 
-  const saveProfile = () => {
-    updateUserProfile(user.uid, profileForm);
-    toast.success("Profile updated");
+  const saveProfile = async () => {
+    try { await updateUserProfile(user.uid, profileForm); toast.success("Profile updated"); }
+    catch { toast.error("Could not save your profile. Please try again."); }
   };
 
-  const savePreferences = () => {
-    updateUserSettings(user.uid, settingsForm);
-    toast.success("Settings saved");
+  const savePreferences = async () => {
+    try { await updateUserSettings(user.uid, settingsForm); toast.success("Settings saved"); }
+    catch { toast.error("Could not save your settings. Please try again."); }
   };
 
-  const addPaymentMethod = () => {
+  const addPaymentMethod = async () => {
     if (!newPaymentLabel || !newPaymentValue) {
       toast.error("Enter both a label and value for the payment method.");
       return;
     }
 
-    addSavedPaymentMethod(user.uid, {
+    try { await addSavedPaymentMethod(user.uid, {
       type: "upi",
       label: newPaymentLabel,
       value: newPaymentValue,
-    });
+    }); } catch { toast.error("Could not save this payment method."); return; }
     setNewPaymentLabel("");
     setNewPaymentValue("");
     toast.success("Payment method added");
@@ -372,7 +372,7 @@ export default function SettingsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => removeSavedPaymentMethod(user.uid, method.id)}
+                        onClick={async () => { try { await removeSavedPaymentMethod(user.uid, method.id); } catch { toast.error("Could not remove this payment method."); } }}
                       >
                         Remove
                       </Button>

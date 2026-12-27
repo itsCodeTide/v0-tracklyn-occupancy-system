@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import { formatCurrency } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
 import { useAppStore } from "@/lib/store";
@@ -194,7 +195,7 @@ export default function BookingsPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => updateBookingStatus(booking.id, "cancelled")}
+                              onClick={async () => { try { await updateBookingStatus(booking.id, "cancelled"); } catch { toast.error("Could not cancel this booking."); } }}
                             >
                               Cancel
                             </Button>

@@ -1,6 +1,6 @@
 # Admin console on `main`
 
-The admin console uses Supabase Auth and Supabase Postgres. Existing customer login and the other app sections on `main` remain on Firebase as requested. Admin sign-in is at `/admin/login`; it uses a separate Supabase account and does not replace customer sign-in.
+The app uses Supabase Auth and Supabase Postgres for customer and admin accounts. Admin sign-in is at `/admin/login`; it requires an active `SUPER_ADMIN` profile.
 
 ## Configure Vercel
 
@@ -12,7 +12,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key>
 SUPABASE_SECRET_KEY=<server-only secret key>
 ```
 
-Keep `SUPABASE_SECRET_KEY` server-only. Do not add it to a `NEXT_PUBLIC_` variable or commit it. Keep the existing Firebase variables so the customer app continues to work.
+Keep `SUPABASE_SECRET_KEY` server-only. Do not add it to a `NEXT_PUBLIC_` variable or commit it. See [SUPABASE-AUTH-SETUP.md](SUPABASE-AUTH-SETUP.md) for environment and Google OAuth configuration.
 
 ## Apply the database SQL
 
@@ -51,4 +51,4 @@ Then open `/admin/login` and sign in with that Supabase account. Each admin API 
 
 ## Admin data boundary
 
-Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Since this request keeps the other `main` sections unchanged, this does not migrate Firebase users or make the existing Firebase-powered customer pages read these Supabase records. Customer-facing integration would require a separate change to those sections.
+Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Customer profiles, preferences, bookings, and payment metadata are stored in Supabase as well.

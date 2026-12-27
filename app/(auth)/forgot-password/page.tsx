@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
+import { getAuthErrorMessage } from "@/lib/auth-error-message";
 
 const forgotPasswordSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
@@ -40,12 +41,7 @@ export default function ForgotPasswordPage() {
       setEmailSent(true);
       toast.success("Password reset email sent!");
     } catch (error: unknown) {
-      const firebaseError = error as { code?: string };
-      if (firebaseError.code === "auth/user-not-found") {
-        toast.error("No account found with this email");
-      } else {
-        toast.error("Failed to send reset email. Please try again.");
-      }
+      toast.error(getAuthErrorMessage(error, "Failed to send reset email. Please try again."));
     } finally {
       setIsLoading(false);
     }
