@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { User } from "firebase/auth";
+import type { CustomerUser } from "./auth-context";
 import type {
   AppBooking,
   AppPayment,
@@ -48,10 +48,10 @@ const defaultSettings = (): UserSettingsData => ({
 });
 
 interface AuthState {
-  user: User | null;
+  user: CustomerUser | null;
   profile: UserProfile | null;
   loading: boolean;
-  setUser: (user: User | null) => void;
+  setUser: (user: CustomerUser | null) => void;
   setProfile: (profile: UserProfile | null) => void;
   setLoading: (loading: boolean) => void;
   logout: () => void;

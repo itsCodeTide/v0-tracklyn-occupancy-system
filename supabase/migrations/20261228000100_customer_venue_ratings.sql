@@ -1,15 +1,15 @@
--- Store ratings from the existing Firebase customer accounts in Supabase.
+-- Store ratings from Supabase Auth customer accounts.
 create table public.venue_ratings (
   id uuid primary key default extensions.gen_random_uuid(),
   venue_id uuid not null references public.venues(id) on delete cascade,
-  firebase_uid text not null check (char_length(firebase_uid) between 1 and 128),
+  user_id uuid not null references auth.users(id) on delete cascade,
   customer_email text not null check (char_length(customer_email) between 3 and 320),
   customer_name text not null default '' check (char_length(customer_name)<=120),
   rating smallint not null check (rating between 1 and 5),
   review text not null default '' check (char_length(review)<=2000),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique(venue_id,firebase_uid)
+  unique(venue_id,user_id)
 );
 create index venue_ratings_public_idx on public.venue_ratings(venue_id,created_at desc);
 create trigger venue_ratings_updated_at before update on public.venue_ratings for each row execute function public.set_updated_at();

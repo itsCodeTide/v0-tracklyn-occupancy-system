@@ -8,6 +8,7 @@ import { Clock, Gamepad2, MapPin, Search, SlidersHorizontal, Star, Users, X } fr
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { apiUrl } from "@/lib/api-client";
 import {
   Select,
   SelectContent,
@@ -30,7 +31,7 @@ export default function GamingZonePage() {
     let active = true;
     const load = async () => {
       try {
-        const response = await fetch("/api/gamezones", { cache: "no-store" });
+        const response = await fetch(apiUrl("/gamezones"), { cache: "no-store" });
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not load game zones.");
         if (active) { setGamingZones(result.gameZones); setLoadError(""); }

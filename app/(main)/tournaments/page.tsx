@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
@@ -14,12 +14,24 @@ import { tournaments } from "@/lib/seed-data";
 const gameTypes = ["All Games", "Valorant", "BGMI", "CS2", "FIFA 24"];
 
 export default function TournamentsPage() {
+  const [tournamentList, setTournamentList] = useState<typeof tournaments>([]);
+  const [loadMessage, setLoadMessage] = useState("Loading tournaments…");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGame, setSelectedGame] = useState("All Games");
   const [sortBy, setSortBy] = useState("date");
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/tournaments", { cache: "no-store" }).then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not load tournaments.");
+      if (active) { setTournamentList(result.tournaments); setLoadMessage(""); }
+    }).catch((error) => { if (active) setLoadMessage(error instanceof Error ? error.message : "Could not load tournaments."); });
+    return () => { active = false; };
+  }, []);
+
   const filteredTournaments = useMemo(() => {
-    let filtered = [...tournaments];
+    let filtered = [...tournamentList];
 
     if (searchQuery) {
       filtered = filtered.filter(
@@ -45,7 +57,7 @@ export default function TournamentsPage() {
     }
 
     return filtered;
-  }, [searchQuery, selectedGame, sortBy]);
+  }, [tournamentList, searchQuery, selectedGame, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">
@@ -226,6 +238,7 @@ export default function TournamentsPage() {
             );
           })}
         </div>
+        {filteredTournaments.length === 0 && <p role="status" className="mt-6 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{loadMessage || "No tournaments match your filters."}</p>}
       </div>
     </div>
   );

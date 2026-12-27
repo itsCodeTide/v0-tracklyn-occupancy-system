@@ -5,7 +5,7 @@ export async function GET(request: Request) {
   const admin = await getAdminContext(request);
   if ("error" in admin) return NextResponse.json({ error: admin.error }, { status: admin.status });
 
-  const [users, venues, bookings, stations, cafes, cafeReservations, payments, firebaseUsers, firebaseAuthEvents] = await Promise.all([
+  const [users, venues, bookings, stations, cafes, cafeReservations, payments] = await Promise.all([
     admin.client.from("profiles").select("id,email,full_name,role,account_status,created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(100),
     admin.client.from("venues").select("id,name,slug,city,status,approval_status,created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(100),
     admin.client.from("bookings").select("id,reference,customer_email_snapshot,status,payment_status,total_amount_minor,starts_at,created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(100),
@@ -13,10 +13,8 @@ export async function GET(request: Request) {
     admin.client.from("cafes").select("id,name,slug,owner_name,owner_email,contact_phone,city,status,verification_status,created_at").order("created_at", { ascending: false }).limit(200),
     admin.client.from("cafe_reservations").select("id,reference,cafe_id,customer_id,customer_name_snapshot,customer_email_snapshot,starts_at,party_size,status,cafes(name)").order("starts_at", { ascending: false }).limit(200),
     admin.client.from("payments").select("amount_minor", { count: "exact" }).eq("status", "CAPTURED").limit(1000),
-    admin.client.from("firebase_user_accounts").select("firebase_uid,email,email_verified,full_name,photo_url,phone,auth_provider,account_status,firebase_created_at,last_sign_in_at,last_seen_at,created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(200),
-    admin.client.from("firebase_auth_events").select("id,firebase_uid,event_type,auth_provider,created_at").order("created_at", { ascending: false }).limit(100),
   ]);
-  if (users.error || venues.error || bookings.error || stations.error || cafes.error || cafeReservations.error || payments.error || firebaseUsers.error || firebaseAuthEvents.error) {
+  if (users.error || venues.error || bookings.error || stations.error || cafes.error || cafeReservations.error || payments.error) {
     return NextResponse.json({ error: "Could not read admin metrics. Confirm the database migration is applied." }, { status: 503 });
   }
   let grossCapturedMinor = (payments.data ?? []).reduce((sum, payment) => sum + Number(payment.amount_minor), 0);
@@ -32,9 +30,6 @@ export async function GET(request: Request) {
     capturedPayments: payments.count ?? 0,
     grossCapturedMinor,
     usersList: users.data ?? [],
-    firebaseUsers: firebaseUsers.data ?? [],
-    firebaseUserCount: firebaseUsers.count ?? 0,
-    firebaseAuthEvents: firebaseAuthEvents.data ?? [],
     venuesList: venues.data ?? [],
     bookingsList: bookings.data ?? [],
     stations: stations.data ?? [],
