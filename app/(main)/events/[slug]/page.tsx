@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { SeatSelector } from "@/components/seat-selector";
 import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
+import { useSeatAvailability } from "@/lib/use-seat-availability";
 import { events } from "@/lib/seed-data";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import { toast } from "sonner";
@@ -36,6 +37,7 @@ export default function EventDetailPage({
   const { user } = useAuth();
   const [liked, setLiked] = useState(false);
   const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
+  const sharedSeatIds = useSeatAvailability("event", event?.slug ?? "", event?.date ?? "", event?.time ?? "");
   const { selectedSeats, setBookingDate, setBookingTime, setCurrentItem, clearSeats } = useBookingStore();
 
   useEffect(() => {
@@ -56,10 +58,10 @@ export default function EventDetailPage({
 
     return buildSeatLayout({
       totalSeats: event.totalSeats,
-      bookedSeatIds: getBookedSeatIds("event", event.slug, event.date, event.time),
+      bookedSeatIds: [...new Set([...getBookedSeatIds("event", event.slug, event.date, event.time), ...sharedSeatIds])],
       seatCap: Math.min(event.totalSeats, 80),
     });
-  }, [event, getBookedSeatIds]);
+  }, [event, getBookedSeatIds, sharedSeatIds]);
 
   if (!event) {
     return (

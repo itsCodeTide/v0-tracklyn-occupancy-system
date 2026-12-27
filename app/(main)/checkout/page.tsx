@@ -30,9 +30,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCurrency } from "@/lib/app-data";
-import { useAuth } from "@/lib/auth-context";
+import { refreshAccountData, useAuth } from "@/lib/auth-context";
 import { getDirectUpiConfig } from "@/lib/payment";
 import { useAppStore, useBookingStore } from "@/lib/store";
+import { supabase } from "@/lib/supabase";
 import type { AppBooking, PaymentOption } from "@/lib/types";
 import { toast } from "sonner";
 
@@ -133,7 +134,6 @@ function CheckoutContent() {
     clearBooking,
   } = useBookingStore();
   const addBooking = useAppStore((state) => state.addBooking);
-  const addPayment = useAppStore((state) => state.addPayment);
   const addSavedPaymentMethod = useAppStore((state) => state.addSavedPaymentMethod);
   const allBookings = useAppStore((state) => state.bookings);
   const settingsMap = useAppStore((state) => state.settings);
@@ -345,80 +345,48 @@ function CheckoutContent() {
   };
 
   const finalizeBooking = async ({
-    method,
-    providerName,
-    transactionRef,
-    providerOrderId,
+    bookingId,
   }: {
-    method: PaymentOption;
-    providerName: "razorpay" | "demo";
-    transactionRef: string;
-    providerOrderId?: string;
+    bookingId: string;
   }) => {
     if (!user || !currentItem) {
       return;
     }
 
-    if (!seatsStillAvailable()) {
-      toast.error("Some selected seats were just booked by another payment. Please reselect seats.");
-      router.push(
-        currentItem.type === "event"
-          ? `/events/${currentItem.id}`
-          : currentItem.type === "gamingzone"
-          ? `/gamingzone/${currentItem.id}`
-          : "/bookings"
-      );
-      return;
+    try {
+      await refreshAccountData(user.uid);
+      const booking = useAppStore.getState().bookings.find((item) => item.id === bookingId);
+      if (!booking || booking.paymentStatus !== "paid") throw new Error("Payment was received but the confirmed booking could not be loaded.");
+      try { await maybeSavePaymentMethod(); } catch { toast.error("Booking succeeded, but the payment method could not be saved."); }
+      setConfirmedBooking(booking);
+      clearBooking();
+      toast.success("Payment successful and booking confirmed");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message.toLowerCase().includes("seat") || message.includes("23505")) {
+        toast.error("A selected seat was claimed by another customer. Please reselect your seats. If payment was taken, contact support for a refund.");
+      } else {
+        toast.error("Payment succeeded, but the booking could not be confirmed. Contact support with your payment reference.");
+      }
     }
-
-    const booking = await addBooking({
-      userId: user.uid,
-      itemId: currentItem.id,
-      itemType: currentItem.type,
-      title: currentItem.title,
-      image: currentItem.image,
-      location: currentItem.location,
-      bookingDate: bookingDate || new Date().toISOString().slice(0, 10),
-      bookingTime: bookingTime || "Flexible",
-      selectedSeats,
-      quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
-      totalPrice: total,
-      bookingStatus: "confirmed",
-      paymentStatus: "paid",
-      paymentMethod: method,
-      transactionRef,
-      providerOrderId,
-    });
-
-    await addPayment({
-      userId: user.uid,
-      bookingId: booking.id,
-      amount: total,
-      paymentMethod: method,
-      paymentStatus: "success",
-      transactionRef,
-      providerOrderId,
-      providerName,
-    });
-    await maybeSavePaymentMethod();
-
-    setConfirmedBooking(booking);
-    clearBooking();
-    toast.success("Payment successful and booking confirmed");
   };
 
-  const handleDemoPayment = async () => {
+  const handleDemoPayment = async (bookingId: string) => {
     setIsProcessing(true);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    await finalizeBooking({
-      method: paymentMethod,
-      providerName: "demo",
-      transactionRef: `demo_${Date.now()}`,
-    });
-    setIsProcessing(false);
+    try {
+      const session = await supabase?.auth.getSession();
+      const response = await fetch("/api/payments/demo", {
+        method: "POST", headers: { "Content-Type": "application/json", ...(session?.data.session?.access_token ? { Authorization: `Bearer ${session.data.session.access_token}` } : {}) },
+        body: JSON.stringify({ bookingId, paymentMethod }),
+      });
+      if (!response.ok) throw new Error((await response.json()).error || "Demo payment failed.");
+      await finalizeBooking({ bookingId });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Demo payment failed.");
+    } finally { setIsProcessing(false); }
   };
 
-  const handleLivePayment = async () => {
+  const handleLivePayment = async (bookingId: string) => {
     if (!currentItem || !user) {
       return;
     }
@@ -429,29 +397,23 @@ function CheckoutContent() {
     if (!razorpayLoaded || !window.Razorpay) {
       setIsProcessing(false);
       toast.error("Unable to load Razorpay checkout. Falling back to demo payment.");
-      await handleDemoPayment();
+      await handleDemoPayment(bookingId);
       return;
     }
 
+    const session = await supabase?.auth.getSession();
+    const accessToken = session?.data.session?.access_token;
+    if (!accessToken) { setIsProcessing(false); toast.error("Please sign in again before paying."); return; }
     const createOrderResponse = await fetch("/api/payments/create-order", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: total,
-        receipt: `trk_${Date.now()}`,
-        notes: {
-          itemType: currentItem.type,
-          itemId: currentItem.id,
-          bookingDate,
-          bookingTime,
-        },
-      }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ bookingId }),
     });
 
     if (!createOrderResponse.ok) {
       setIsProcessing(false);
       toast.error("Live payment is not configured yet. Using demo payment flow instead.");
-      await handleDemoPayment();
+      await handleDemoPayment(bookingId);
       return;
     }
 
@@ -480,8 +442,8 @@ function CheckoutContent() {
       handler: async (response: Record<string, string>) => {
         const verifyResponse = await fetch("/api/payments/verify", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(response),
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ ...response, bookingId, paymentMethod }),
         });
 
         if (!verifyResponse.ok) {
@@ -490,12 +452,7 @@ function CheckoutContent() {
         }
 
         const verification = await verifyResponse.json();
-        await finalizeBooking({
-          method: paymentMethod,
-          providerName: "razorpay",
-          transactionRef: verification.transactionRef,
-          providerOrderId: verification.providerOrderId,
-        });
+        await finalizeBooking({ bookingId });
       },
       modal: {
         ondismiss: () => toast.message("Payment window closed before completion."),
@@ -530,17 +487,43 @@ function CheckoutContent() {
       return;
     }
 
+    let heldBooking;
+    try {
+      heldBooking = await addBooking({
+        userId: user.uid,
+        itemId: currentItem.id,
+        itemType: currentItem.type,
+        title: currentItem.title,
+        image: currentItem.image,
+        location: currentItem.location,
+        bookingDate: bookingDate || new Date().toISOString().slice(0, 10),
+        bookingTime: bookingTime || "Flexible",
+        selectedSeats,
+        quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
+        totalPrice: total,
+        bookingStatus: "pending",
+        paymentStatus: "pending",
+        paymentMethod,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      toast.error(message.toLowerCase().includes("seat") || message.includes("23505")
+        ? "One or more selected seats were just reserved by another customer. Please choose different seats."
+        : "Could not reserve this booking. Please try again.");
+      return;
+    }
+
     if (paymentMethod === "qr") {
-      await handleDemoPayment();
+      await handleDemoPayment(heldBooking.id);
       return;
     }
 
     if (liveGatewayReady) {
-      await handleLivePayment();
+      await handleLivePayment(heldBooking.id);
       return;
     }
 
-    await handleDemoPayment();
+    await handleDemoPayment(heldBooking.id);
   };
 
   if (!currentItem) {

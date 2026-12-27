@@ -56,7 +56,6 @@ interface AppDataState {
   removeSavedPaymentMethod: (uid: string, methodId: string) => Promise<void>;
   addBooking: (booking: Omit<AppBooking, "id" | "createdAt">) => Promise<AppBooking>;
   updateBookingStatus: (bookingId: string, status: AppBooking["bookingStatus"]) => Promise<void>;
-  addPayment: (payment: Omit<AppPayment, "id" | "createdAt">) => Promise<AppPayment>;
   replaceAccountData: (uid: string, preferences: Record<string, unknown> | null, rows: Record<string, unknown>[], paymentRows: Record<string, unknown>[]) => void;
   getUserProfile: (uid: string, email?: string | null, fullName?: string | null) => UserProfileData;
   getUserSettings: (uid: string) => UserSettingsData; getUserBookings: (uid: string) => AppBooking[];
@@ -127,18 +126,6 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
     const { error } = await supabase.from("app_bookings").update({ booking_status: status }).eq("id", bookingId);
     if (error) throw error;
     set((state) => ({ bookings: state.bookings.map((booking) => booking.id === bookingId ? { ...booking, bookingStatus: status } : booking) }));
-  },
-  addPayment: async (payment) => {
-    if (!supabase) throw new Error("Supabase configuration is missing.");
-    const { data, error } = await supabase.from("app_payments").insert({
-      user_id: payment.userId, booking_id: payment.bookingId, amount_minor: Math.round(payment.amount * 100),
-      payment_method: payment.paymentMethod, payment_status: payment.paymentStatus, transaction_ref: payment.transactionRef ?? null,
-      provider_order_id: payment.providerOrderId ?? null, provider_name: payment.providerName,
-    }).select("*").single();
-    if (error) throw error;
-    const result: AppPayment = { ...payment, id: data.id, createdAt: data.created_at };
-    set((state) => ({ payments: [result, ...state.payments] }));
-    return result;
   },
   replaceAccountData: (uid, preferences, rows, paymentRows) => {
     const settings = (preferences?.app_settings as UserSettingsData | undefined) || defaultSettings();

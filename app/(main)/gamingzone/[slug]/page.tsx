@@ -28,6 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SeatSelector } from "@/components/seat-selector";
 import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
+import { useSeatAvailability } from "@/lib/use-seat-availability";
 import { gamingZones } from "@/lib/seed-data";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -66,6 +67,7 @@ export default function GamingZoneDetailPage({
   );
   const [selectedSlot, setSelectedSlot] = useState<string>(bookingTime);
   const [isFavorite, setIsFavorite] = useState(false);
+  const sharedSeatIds = useSeatAvailability("gamingzone", zone?.slug ?? "", bookingDate, selectedSlot);
 
   useEffect(() => {
     clearSeats();
@@ -96,9 +98,9 @@ export default function GamingZoneDetailPage({
 
     return buildSeatLayout({
       totalSeats: zone.totalSeats,
-      bookedSeatIds: getBookedSeatIds("gamingzone", zone.slug, bookingDate, selectedSlot),
+      bookedSeatIds: [...new Set([...getBookedSeatIds("gamingzone", zone.slug, bookingDate, selectedSlot), ...sharedSeatIds])],
     });
-  }, [zone, bookingDate, selectedSlot, getBookedSeatIds]);
+  }, [zone, bookingDate, selectedSlot, getBookedSeatIds, sharedSeatIds]);
 
   if (!zone) {
     return (

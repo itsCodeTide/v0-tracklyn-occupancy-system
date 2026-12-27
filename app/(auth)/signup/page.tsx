@@ -73,8 +73,6 @@ export default function SignupPage() {
     setIsGoogleLoading(true);
     try {
       await signInWithGoogle();
-      toast.success("Welcome to Tracklyn!");
-      router.push("/");
     } catch (error: unknown) {
       toast.error(getAuthErrorMessage(error, "Failed to sign in with Google."));
     } finally {
