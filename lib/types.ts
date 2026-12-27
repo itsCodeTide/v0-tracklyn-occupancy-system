@@ -1,3 +1,5 @@
+import type { Timestamp } from "firebase/firestore";
+
 export interface UserProfile {
   uid: string;
   fullName: string;
@@ -9,8 +11,8 @@ export interface UserProfile {
   bio?: string;
   interests?: string[];
   isPremium: boolean;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }
 
 export interface GamingZone {
@@ -31,7 +33,7 @@ export interface GamingZone {
   amenities: string[];
   rating: number;
   reviewCount: number;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface TimeSlot {
@@ -57,7 +59,7 @@ export interface Tournament {
   availableSlots: number;
   isFeatured: boolean;
   rules?: string[];
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface Event {
@@ -75,7 +77,7 @@ export interface Event {
   availableSeats: number;
   isFeatured: boolean;
   organizer?: string;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface CafeItem {
@@ -89,7 +91,7 @@ export interface CafeItem {
   availability: boolean;
   isFeatured: boolean;
   isVeg: boolean;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface Booking {
@@ -107,7 +109,7 @@ export interface Booking {
   bookingStatus: "pending" | "confirmed" | "cancelled" | "completed";
   paymentStatus: "pending" | "paid" | "failed" | "refunded";
   paymentMethod?: string;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface Payment {
@@ -118,7 +120,7 @@ export interface Payment {
   paymentMethod: "gpay" | "upi" | "debit" | "credit" | "phonepe" | "paytm";
   paymentStatus: "pending" | "success" | "failed" | "refunded";
   transactionRef?: string;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface Subscription {
@@ -126,9 +128,9 @@ export interface Subscription {
   userId: string;
   planName: "free" | "premium" | "pro";
   status: "active" | "expired" | "cancelled";
-  startDate: string;
-  endDate: string;
-  createdAt: string;
+  startDate: Timestamp;
+  endDate: Timestamp;
+  createdAt: Timestamp;
 }
 
 export interface Favorite {
@@ -136,7 +138,7 @@ export interface Favorite {
   userId: string;
   itemId: string;
   itemType: "gamingzone" | "tournament" | "event" | "cafe";
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface Notification {
@@ -146,7 +148,7 @@ export interface Notification {
   message: string;
   type: "booking" | "payment" | "promo" | "system";
   isRead: boolean;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface ContactMessage {
@@ -155,7 +157,7 @@ export interface ContactMessage {
   email: string;
   subject: string;
   message: string;
-  createdAt: string;
+  createdAt: Timestamp;
 }
 
 export interface SeatLayout {

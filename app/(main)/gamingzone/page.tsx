@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { Clock, Gamepad2, MapPin, Search, SlidersHorizontal, Star, Users, X } from "lucide-react";
+import { Clock, MapPin, Search, SlidersHorizontal, Star, Users, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { apiUrl } from "@/lib/api-client";
 import {
   Select,
   SelectContent,
@@ -16,34 +15,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-type GamingZone = { id: string; title: string; slug: string; description: string; imageUrls: string[]; gameName: string; priceInr: number; totalSeats: number; availableSeats: number; occupancyStatus: "available" | "almost-full" | "full"; location: string; amenities: string[]; rating: number; reviewCount: number; isFeatured: boolean; createdAt: string };
+import { gamingZones } from "@/lib/seed-data";
+
+const locations = [
+  "All Locations",
+  "Koramangala",
+  "Indiranagar",
+  "HSR Layout",
+  "MG Road",
+  "Whitefield",
+  "Electronic City",
+];
 
 export default function GamingZonePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLocation, setSelectedLocation] = useState("All Locations");
   const [sortBy, setSortBy] = useState("featured");
   const [showAvailableOnly, setShowAvailableOnly] = useState(false);
-  const [gamingZones, setGamingZones] = useState<GamingZone[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    const load = async () => {
-      try {
-        const response = await fetch(apiUrl("/gamezones"), { cache: "no-store" });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Could not load game zones.");
-        if (active) { setGamingZones(result.gameZones); setLoadError(""); }
-      } catch (error) { if (active) setLoadError(error instanceof Error ? error.message : "Could not load game zones."); }
-      finally { if (active) setLoading(false); }
-    };
-    void load();
-    const interval = window.setInterval(() => void load(), 15000);
-    window.addEventListener("focus", load);
-    return () => { active = false; window.clearInterval(interval); window.removeEventListener("focus", load); };
-  }, []);
-  const locations = useMemo(() => ["All Locations", ...new Set(gamingZones.map((zone) => zone.location).filter(Boolean))], [gamingZones]);
 
   const filteredZones = useMemo(() => {
     let zones = [...gamingZones];
@@ -81,7 +69,7 @@ export default function GamingZonePage() {
         zones.sort((a, b) => b.availableSeats - a.availableSeats);
         break;
       default:
-        zones.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        zones.sort((a, b) => (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0));
     }
 
     return zones;
@@ -115,7 +103,7 @@ export default function GamingZonePage() {
             </div>
 
             <div className="flex w-full flex-wrap items-center gap-3 lg:w-auto">
-              <Select value={locations.includes(selectedLocation) ? selectedLocation : "All Locations"} onValueChange={setSelectedLocation}>
+              <Select value={selectedLocation} onValueChange={setSelectedLocation}>
                 <SelectTrigger className="w-[160px]">
                   <MapPin className="mr-2 h-4 w-4" />
                   <SelectValue />
@@ -165,18 +153,18 @@ export default function GamingZonePage() {
           </p>
         </div>
 
-        {loadError && <div role="alert" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">{loadError}</div>}
-        {loading ? <div className="py-20 text-center text-muted-foreground">Loading published game zones…</div> : filteredZones.length === 0 ? (
+        {filteredZones.length === 0 ? (
           <div className="py-20 text-center">
             <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-muted">
               <Search className="h-10 w-10 text-muted-foreground" />
             </div>
             <h3 className="mb-2 text-lg font-semibold">No gaming zones found</h3>
-            <p className="text-muted-foreground">New game zones appear here after an admin registers and publishes them.</p>
+            <p className="text-muted-foreground">Try adjusting your search or filters</p>
           </div>
         ) : (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filteredZones.map((zone, index) => {
+              const isMobileArena = zone.slug === "mobile-gaming-arena";
               const overlayClass =
                 zone.occupancyStatus === "available"
                   ? "bg-[radial-gradient(circle_at_top_right,rgba(72,255,165,0.28),transparent_35%),linear-gradient(160deg,rgba(5,8,12,0.12),rgba(5,8,12,0.88))]"
@@ -194,15 +182,29 @@ export default function GamingZonePage() {
                   <Link href={`/gamingzone/${zone.slug}`}>
                     <div
                       className={`group relative min-h-[420px] overflow-hidden rounded-2xl border transition-all ${
-                        "border-border hover:border-primary/50 hover:shadow-[0_20px_60px_rgba(0,0,0,0.28)]"
+                        isMobileArena
+                          ? "border-primary/40 hover:border-primary glow"
+                          : "border-border hover:border-primary/50 hover:shadow-[0_20px_60px_rgba(0,0,0,0.28)]"
                       }`}
                     >
-                      {zone.imageUrls[0] ? <Image src={zone.imageUrls[0]} alt={zone.title} fill unoptimized sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" priority={index < 3} className="object-cover transition-transform duration-500 group-hover:scale-105" /> : <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-primary/30 via-card to-background"><Gamepad2 aria-hidden="true" className="h-16 w-16 text-primary/70" /></div>}
+                      <Image
+                        src={isMobileArena ? "/mobile-gaming-arena.jpg" : zone.imageUrls[0]}
+                        alt={zone.title}
+                        fill
+                        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        priority={index < 3}
+                        className="object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
                       <div className={`absolute inset-0 ${overlayClass}`} />
 
                       <div className="absolute left-4 top-4 flex flex-col gap-2">
                         {zone.isFeatured && (
                           <Badge className="bg-primary/90 text-primary-foreground">Featured</Badge>
+                        )}
+                        {isMobileArena && (
+                          <Badge className="w-fit border border-primary/30 bg-black/55 text-primary">
+                            Mobile Gaming Spotlight
+                          </Badge>
                         )}
                       </div>
 

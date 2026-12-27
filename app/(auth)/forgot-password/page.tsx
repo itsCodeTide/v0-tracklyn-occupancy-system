@@ -40,7 +40,12 @@ export default function ForgotPasswordPage() {
       setEmailSent(true);
       toast.success("Password reset email sent!");
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Failed to send reset email. Please try again.");
+      const firebaseError = error as { code?: string };
+      if (firebaseError.code === "auth/user-not-found") {
+        toast.error("No account found with this email");
+      } else {
+        toast.error("Failed to send reset email. Please try again.");
+      }
     } finally {
       setIsLoading(false);
     }

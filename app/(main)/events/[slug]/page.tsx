@@ -31,23 +31,12 @@ export default function EventDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
-  const [event, setEvent] = useState<(typeof events)[number] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const event = events.find((item) => item.slug === slug);
   const router = useRouter();
   const { user } = useAuth();
   const [liked, setLiked] = useState(false);
   const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
   const { selectedSeats, setBookingDate, setBookingTime, setCurrentItem, clearSeats } = useBookingStore();
-
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/events/${encodeURIComponent(slug)}`, { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Event not found.");
-      if (active) setEvent(result.event);
-    }).catch(() => { if (active) setEvent(null); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [slug]);
 
   useEffect(() => {
     clearSeats();
@@ -72,7 +61,6 @@ export default function EventDetailPage({
     });
   }, [event, getBookedSeatIds]);
 
-  if (loading) return <main className="mx-auto max-w-6xl p-8">Loading event…</main>;
   if (!event) {
     return (
       <div className="flex min-h-screen items-center justify-center">

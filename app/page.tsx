@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
@@ -24,7 +23,6 @@ import { Badge } from "@/components/ui/badge";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
 import { gamingZones, tournaments, events } from "@/lib/seed-data";
-import { apiUrl } from "@/lib/api-client";
 
 const stats = [
   { label: "Gaming Zones", value: "50+", icon: Gamepad2 },
@@ -85,32 +83,6 @@ const testimonials = [
 ];
 
 export default function HomePage() {
-  const [zoneCards, setZoneCards] = useState<typeof gamingZones>([]);
-  const [zoneLoadError, setZoneLoadError] = useState("");
-  const [tournamentCards, setTournamentCards] = useState<typeof tournaments>([]);
-  const [eventCards, setEventCards] = useState<typeof events>([]);
-  useEffect(() => {
-    let active = true;
-    const loadZones = async () => {
-      try {
-        const response = await fetch(apiUrl("/gamezones"), { cache: "no-store" });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Could not load game zones.");
-        if (active && Array.isArray(result.gameZones)) { setZoneCards(result.gameZones); setZoneLoadError(""); }
-      } catch (error) { if (active) setZoneLoadError(error instanceof Error ? error.message : "Could not load game zones."); }
-    };
-    void loadZones();
-    return () => { active = false; };
-  }, []);
-  useEffect(() => {
-    let active = true;
-    void Promise.all([fetch("/api/tournaments", { cache: "no-store" }).then((response) => response.json()), fetch("/api/events", { cache: "no-store" }).then((response) => response.json())]).then(([tournamentResult, eventResult]) => {
-      if (!active) return;
-      if (Array.isArray(tournamentResult.tournaments)) setTournamentCards(tournamentResult.tournaments);
-      if (Array.isArray(eventResult.events)) setEventCards(eventResult.events);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -251,7 +223,7 @@ export default function HomePage() {
           </div>
           
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {zoneCards.slice(0, 3).map((zone, index) => (
+            {gamingZones.filter(gz => gz.isFeatured).slice(0, 3).map((zone, index) => (
               <motion.div
                 key={zone.id}
                 initial={{ opacity: 0, y: 20 }}
@@ -262,7 +234,12 @@ export default function HomePage() {
                 <Link href={`/gamingzone/${zone.slug}`}>
                   <div className="group rounded-2xl border border-border bg-card overflow-hidden hover:border-primary/50 transition-all">
                     <div className="relative h-48 overflow-hidden">
-                      {zone.imageUrls[0] ? <Image src={zone.imageUrls[0]} alt={zone.title} fill className="object-cover transition-transform group-hover:scale-105" /> : <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-primary/30 via-card to-background"><Gamepad2 aria-hidden="true" className="h-16 w-16 text-primary/70" /></div>}
+                      <Image
+                        src={zone.imageUrls[0]}
+                        alt={zone.title}
+                        fill
+                        className="object-cover transition-transform group-hover:scale-105"
+                      />
                       <div className="absolute top-4 right-4">
                         <Badge
                           className={
@@ -308,7 +285,6 @@ export default function HomePage() {
               </motion.div>
             ))}
           </div>
-          {zoneCards.length === 0 && <p role="status" className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{zoneLoadError || "Loading game zones…"}</p>}
         </div>
       </section>
 
@@ -359,7 +335,7 @@ export default function HomePage() {
           </div>
           
           <div className="grid sm:grid-cols-2 gap-6">
-            {tournamentCards.filter(t => t.isFeatured).slice(0, 2).map((tournament, index) => (
+            {tournaments.filter(t => t.isFeatured).slice(0, 2).map((tournament, index) => (
               <motion.div
                 key={tournament.id}
                 initial={{ opacity: 0, y: 20 }}
@@ -460,7 +436,7 @@ export default function HomePage() {
           </div>
           
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {eventCards.filter(e => e.isFeatured).slice(0, 3).map((event, index) => (
+            {events.filter(e => e.isFeatured).slice(0, 3).map((event, index) => (
               <motion.div
                 key={event.id}
                 initial={{ opacity: 0, y: 20 }}

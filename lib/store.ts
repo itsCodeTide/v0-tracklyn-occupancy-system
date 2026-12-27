@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { CustomerUser } from "./auth-context";
+import type { User } from "firebase/auth";
 import type {
   AppBooking,
   AppPayment,
@@ -20,11 +20,11 @@ const defaultProfile = (email = "", fullName = "Player One"): UserProfileData =>
   fullName,
   email,
   phone: "",
-  city: "",
-  bio: "",
+  city: "Surat",
+  bio: "Competitive player, community regular, and always up for the next session.",
   gamerTag: `@${fullName.toLowerCase().replace(/[^a-z0-9]+/g, "") || "playerone"}`,
   membership: "Free",
-  favoriteGames: [],
+  favoriteGames: ["Valorant", "CS2"],
 });
 
 const defaultSettings = (): UserSettingsData => ({
@@ -39,19 +39,27 @@ const defaultSettings = (): UserSettingsData => ({
   showHistory: true,
   preferredPlatform: "pc",
   favoriteGenre: "fps",
-  favoriteGames: [],
+  favoriteGames: ["Valorant", "CS2"],
   steamId: "",
   discordUsername: "",
   riotId: "",
-  walletBalance: 0,
-  savedPaymentMethods: [],
+  walletBalance: 1250,
+  savedPaymentMethods: [
+    {
+      id: "pm_demo_upi",
+      type: "upi",
+      label: "UPI",
+      value: "tracklyn@upi",
+      isDefault: true,
+    },
+  ],
 });
 
 interface AuthState {
-  user: CustomerUser | null;
+  user: User | null;
   profile: UserProfile | null;
   loading: boolean;
-  setUser: (user: CustomerUser | null) => void;
+  setUser: (user: User | null) => void;
   setProfile: (profile: UserProfile | null) => void;
   setLoading: (loading: boolean) => void;
   logout: () => void;

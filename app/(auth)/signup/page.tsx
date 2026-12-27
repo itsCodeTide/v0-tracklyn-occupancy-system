@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
+import { getFirebaseErrorMessage } from "@/lib/firebase-error-message";
 import { toast } from "sonner";
 
 const signupSchema = z
@@ -53,16 +54,11 @@ export default function SignupPage() {
   const onSubmit = async (data: SignupFormData) => {
     setIsLoading(true);
     try {
-      const signedIn = await signUp(data.email, data.password, data.fullName);
-      if (signedIn) {
-        toast.success("Account created successfully!");
-        router.push("/");
-      } else {
-        toast.success("Account created. Check your email to confirm it, then sign in.");
-        router.push("/login");
-      }
+      await signUp(data.email, data.password, data.fullName);
+      toast.success("Account created successfully!");
+      router.push("/");
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Failed to create account. Please try again.");
+      toast.error(getFirebaseErrorMessage(error, "Failed to create account. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -75,7 +71,12 @@ export default function SignupPage() {
       toast.success("Welcome to Tracklyn!");
       router.push("/");
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : "Failed to sign in with Google.");
+      const firebaseError = error as { code?: string };
+      if (firebaseError.code === "auth/popup-closed-by-user") {
+        toast.error("Sign in cancelled");
+      } else {
+        toast.error(getFirebaseErrorMessage(error, "Failed to sign in with Google."));
+      }
     } finally {
       setIsGoogleLoading(false);
     }

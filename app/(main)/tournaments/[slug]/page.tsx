@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,20 +32,8 @@ export default function TournamentDetailPage({ params }: { params: Promise<{ slu
   const { user } = useAuth();
   const { setCurrentItem, setQuantity, setBookingDate, setBookingTime, clearSeats } = useBookingStore();
 
-  const [tournament, setTournament] = useState<(typeof tournaments)[number] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const tournament = tournaments.find((t) => t.slug === slug);
 
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/tournaments/${encodeURIComponent(slug)}`, { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Tournament not found.");
-      if (active) setTournament(result.tournament);
-    }).catch(() => { if (active) setTournament(null); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [slug]);
-
-  if (loading) return <main className="mx-auto max-w-6xl p-8">Loading tournament…</main>;
   if (!tournament) {
     return (
       <div className="min-h-screen flex items-center justify-center">

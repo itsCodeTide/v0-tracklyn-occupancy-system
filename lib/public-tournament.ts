@@ -1,7 +1,0 @@
-type TournamentRow = { id: string; title: string; slug: string; game_type: string; description: string; rules: string; location: string; starts_at: string; registration_deadline: string; total_slots: number; entry_fee_minor: number | string; prize_pool_minor: number | string; team_size: number; image_url: string | null; featured: boolean; status: string };
-
-export function toPublicTournament(row: TournamentRow) {
-  const date = new Intl.DateTimeFormat("en", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(row.starts_at));
-  const values = Object.fromEntries(date.map((part) => [part.type, part.value]));
-  return { id: row.id, title: row.title, slug: row.slug, description: row.description, imageUrl: row.image_url || "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1200", gameType: row.game_type, location: row.location, date: `${values.year}-${values.month}-${values.day}`, time: new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h12" }).format(new Date(row.starts_at)), prizePoolInr: Math.round(Number(row.prize_pool_minor) / 100), entryFeeInr: Math.round(Number(row.entry_fee_minor) / 100), teamSize: row.team_size, totalSlots: row.total_slots, availableSlots: row.total_slots, isFeatured: row.featured, rules: row.rules.split(/\r?\n/).map((rule) => rule.trim()).filter(Boolean) };
-}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { motion } from "framer-motion";
@@ -21,24 +21,12 @@ import { format } from "date-fns";
 const categories = ["All Categories", "Expo", "Meetup", "Social", "Workshop"];
 
 export default function EventsPage() {
-  const [eventList, setEventList] = useState<typeof events>([]);
-  const [loadMessage, setLoadMessage] = useState("Loading events…");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [sortBy, setSortBy] = useState("date");
 
-  useEffect(() => {
-    let active = true;
-    fetch("/api/events", { cache: "no-store" }).then(async (response) => {
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Could not load events.");
-      if (active) { setEventList(result.events); setLoadMessage(""); }
-    }).catch((error) => { if (active) setLoadMessage(error instanceof Error ? error.message : "Could not load events."); });
-    return () => { active = false; };
-  }, []);
-
   const filteredEvents = useMemo(() => {
-    let filtered = [...eventList];
+    let filtered = [...events];
 
     if (searchQuery) {
       filtered = filtered.filter(
@@ -64,7 +52,7 @@ export default function EventsPage() {
     }
 
     return filtered;
-  }, [eventList, searchQuery, selectedCategory, sortBy]);
+  }, [searchQuery, selectedCategory, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">
@@ -204,7 +192,6 @@ export default function EventsPage() {
             </motion.div>
           ))}
         </div>
-        {filteredEvents.length === 0 && <p role="status" className="mt-6 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{loadMessage || "No events match your filters."}</p>}
       </div>
     </div>
   );

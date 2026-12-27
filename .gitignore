@@ -5,7 +5,6 @@ __v0_jsx-dev-runtime.ts
 .snowflake/
 .v0-trash/
 .vercel/
-supabase/.temp/
 next.user-config.*
 
 # Environment variables
@@ -14,6 +13,4 @@ next.user-config.*
 # Common ignores
 node_modules
 .next/
-backend/dist/
-*.tsbuildinfo
 .DS_Store
