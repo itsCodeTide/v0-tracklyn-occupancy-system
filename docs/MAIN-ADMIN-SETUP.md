@@ -27,7 +27,7 @@ npx supabase link --project-ref <project-ref>
 npx supabase db push
 ```
 
-The migrations create profiles and role checks, venue and station records, bookings and payment records, the server-side admin booking function, audit/outbox records, cafe verification/menu/reservations, venue and cafe image buckets, tournament records, and Firebase-linked venue ratings. `db push` applies them in filename order. Review the SQL files before applying them to a project with existing data.
+The migrations create profiles and role checks, venue and station records, bookings and payment records, the server-side admin booking function, audit/outbox records, cafe verification/menu/reservations, venue and cafe image buckets, tournament records, Firebase-linked venue ratings, and Firebase customer account/profile plus sign-in activity mirrors. `db push` applies them in filename order. Review the SQL files before applying them to a project with existing data.
 
 ## Create the first super admin
 
@@ -54,4 +54,4 @@ Then open `/admin/login` and sign in with that Supabase account. Each admin API 
 
 ## Admin data boundary
 
-Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Firebase customer users are not copied to Supabase. Rating submissions are verified with Firebase Admin, then stored in Supabase; one Firebase user can add or update one rating per venue. Keep the Firebase Admin private key server-only.
+Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Customer Firebase sessions sync verified email, name, photo, phone, a limited profile whitelist, provider, and sign-up/sign-in/sign-out timestamps into Supabase through a Firebase Admin verified server endpoint. Passwords, Firebase tokens, and other credentials are never copied. Rating submissions are verified with Firebase Admin, then stored in Supabase; one Firebase user can add or update one rating per venue. Keep the Firebase Admin private key server-only.

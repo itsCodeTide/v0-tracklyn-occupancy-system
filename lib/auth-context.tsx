@@ -22,6 +22,7 @@ import { useAuthStore } from "./store";
 import { useAppStore } from "./store";
 import type { UserProfile } from "./types";
 import { getFirebaseErrorMessage } from "./firebase-error-message";
+import { getAdditionalUserInfo } from "firebase/auth";
 
 interface AuthContextType {
   user: User | null;
@@ -59,6 +60,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const initializeUser = useAppStore((state) => state.initializeUser);
   const updateUserProfile = useAppStore((state) => state.updateUserProfile);
 
+  const syncAccount = async (firebaseUser: User, eventType: "PROFILE_SYNC" | "SIGN_UP" | "SIGN_IN" | "SIGN_OUT", profile?: Partial<UserProfile>) => {
+    try {
+      const response = await fetch("/api/auth/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await firebaseUser.getIdToken()}` },
+        body: JSON.stringify({
+          eventType,
+          eventId: eventType === "PROFILE_SYNC" ? undefined : crypto.randomUUID(),
+          profile: {
+            fullName: profile?.fullName || firebaseUser.displayName || "",
+            phone: profile?.phone || "",
+            city: profile?.city,
+            bio: profile?.bio,
+            interests: profile?.interests,
+            isPremium: profile?.isPremium,
+          },
+        }),
+      });
+      if (response.status === 403) {
+        await firebaseSignOut(auth!);
+        logout();
+        return false;
+      }
+      if (!response.ok) console.warn("Supabase account sync unavailable:", response.status);
+      return response.ok;
+    } catch (error) {
+      console.warn("Supabase account sync unavailable:", error);
+      return false;
+    }
+  };
+
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setLoading(false);
@@ -79,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           avatarUrl: firebaseUser.photoURL || "",
         });
         setLoading(false);
+        void syncAccount(firebaseUser, "PROFILE_SYNC");
         // Fetch user profile from Firestore
         if (db) {
           try {
@@ -86,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (profileDoc.exists()) {
               const storedProfile = profileDoc.data() as UserProfile;
               setProfile(storedProfile);
+              void syncAccount(firebaseUser, "PROFILE_SYNC", storedProfile);
               updateUserProfile(firebaseUser.uid, {
                 fullName: storedProfile.fullName || firebaseUser.displayName || "Player One",
                 email: storedProfile.email || firebaseUser.email || "",
@@ -141,7 +175,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!isFirebaseConfigured || !auth) {
       throw new Error("Firebase is not configured");
     }
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+    await syncAccount(credential.user, "SIGN_IN");
   };
 
   const signUp = async (email: string, password: string, fullName: string) => {
@@ -170,13 +205,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Do not block signup if profile write fails due Firestore rules/config.
       console.error("Error saving user profile:", error);
     }
+    await syncAccount(userCredential.user, "SIGN_UP", { fullName, isPremium: false });
   };
 
   const signInWithGoogle = async () => {
     if (!isFirebaseConfigured || !auth) {
       throw new Error("Firebase is not configured");
     }
-    await signInWithPopup(auth, googleProvider);
+    const credential = await signInWithPopup(auth, googleProvider);
+    await syncAccount(credential.user, getAdditionalUserInfo(credential)?.isNewUser ? "SIGN_UP" : "SIGN_IN");
   };
 
   const signOut = async () => {
@@ -184,6 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout();
       return;
     }
+    if (user) await syncAccount(user, "SIGN_OUT");
     await firebaseSignOut(auth);
     logout();
   };
