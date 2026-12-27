@@ -1,6 +1,6 @@
 # Admin console on `main`
 
-The admin console uses Supabase Auth and Supabase Postgres. Existing customer login and the other app sections on `main` remain on Firebase as requested. Admin sign-in is at `/admin/login`; it uses a separate Supabase account and does not replace customer sign-in.
+The admin console uses Supabase Auth and Supabase Postgres. Existing customer login remains on Firebase. Gaming zone and cafe directory pages read published Supabase records so changes made in admin appear to customers. Admin sign-in is at `/admin/login`; it uses a separate Supabase account and does not replace customer sign-in.
 
 ## Configure Vercel
 
@@ -10,6 +10,9 @@ Add these variables to the Vercel project for Development, Preview, and Producti
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key>
 SUPABASE_SECRET_KEY=<server-only secret key>
+FIREBASE_ADMIN_PROJECT_ID=<Firebase project id>
+FIREBASE_ADMIN_CLIENT_EMAIL=<Firebase Admin service-account email>
+FIREBASE_ADMIN_PRIVATE_KEY=<Firebase Admin private key with escaped line breaks>
 ```
 
 Keep `SUPABASE_SECRET_KEY` server-only. Do not add it to a `NEXT_PUBLIC_` variable or commit it. Keep the existing Firebase variables so the customer app continues to work.
@@ -24,7 +27,7 @@ npx supabase link --project-ref <project-ref>
 npx supabase db push
 ```
 
-The migrations create profiles and role checks, venue and station records, bookings and payment records, the server-side admin booking function, audit/outbox records, cafe verification/menu/reservations, venue and cafe image buckets, and tournament records. `db push` applies them in filename order. Review the SQL files before applying them to a project with existing data.
+The migrations create profiles and role checks, venue and station records, bookings and payment records, the server-side admin booking function, audit/outbox records, cafe verification/menu/reservations, venue and cafe image buckets, tournament records, and Firebase-linked venue ratings. `db push` applies them in filename order. Review the SQL files before applying them to a project with existing data.
 
 ## Create the first super admin
 
@@ -51,4 +54,4 @@ Then open `/admin/login` and sign in with that Supabase account. Each admin API 
 
 ## Admin data boundary
 
-Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Since this request keeps the other `main` sections unchanged, this does not migrate Firebase users or make the existing Firebase-powered customer pages read these Supabase records. Customer-facing integration would require a separate change to those sections.
+Admins can manage Supabase users, venues, stations, seat reservations, cafes, cafe menus and reservations, tournaments, and media. Firebase customer users are not copied to Supabase. Rating submissions are verified with Firebase Admin, then stored in Supabase; one Firebase user can add or update one rating per venue. Keep the Firebase Admin private key server-only.

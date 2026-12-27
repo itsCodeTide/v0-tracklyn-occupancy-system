@@ -17,6 +17,7 @@ import {
   Coffee,
   Bell,
   ChevronDown,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -149,6 +150,12 @@ export function Navbar() {
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
+                    <Link href="/admin/login" className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4" />
+                      Admin
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
                     <Link href="/settings" className="flex items-center gap-2">
                       <Settings className="h-4 w-4" />
                       Settings
@@ -169,6 +176,9 @@ export function Navbar() {
               </Link>
               <Link href="/signup">
                 <Button className="glow">Get Started</Button>
+              </Link>
+              <Link href="/admin/login">
+                <Button variant="outline">Admin</Button>
               </Link>
             </div>
           )}
@@ -232,6 +242,14 @@ export function Navbar() {
                       Profile
                     </Link>
                     <Link
+                      href="/admin/login"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    >
+                      <ShieldCheck className="h-5 w-5" />
+                      Admin
+                    </Link>
+                    <Link
                       href="/settings"
                       onClick={() => setMobileMenuOpen(false)}
                       className="flex items-center gap-3 rounded-lg px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
@@ -259,6 +277,9 @@ export function Navbar() {
                     </Link>
                     <Link href="/signup" onClick={() => setMobileMenuOpen(false)}>
                       <Button className="w-full glow">Get Started</Button>
+                    </Link>
+                    <Link href="/admin/login" onClick={() => setMobileMenuOpen(false)}>
+                      <Button variant="outline" className="w-full">Admin</Button>
                     </Link>
                   </div>
                 )}
