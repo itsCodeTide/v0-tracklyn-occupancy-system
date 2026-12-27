@@ -28,6 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { SeatSelector } from "@/components/seat-selector";
 import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
+import { useSeatAvailability } from "@/lib/use-seat-availability";
 import { gamingZones } from "@/lib/seed-data";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -65,7 +66,10 @@ export default function GamingZoneDetailPage({
     bookingDate ? parseISO(bookingDate) : new Date()
   );
   const [selectedSlot, setSelectedSlot] = useState<string>(bookingTime);
-  const [isFavorite, setIsFavorite] = useState(false);
+  const favorites = useAppStore((state) => state.favorites);
+  const toggleFavorite = useAppStore((state) => state.toggleFavorite);
+  const isFavorite = Boolean(user && favorites.some((favorite) => favorite.userId === user.uid && favorite.itemType === "gamingzone" && favorite.itemId === zone?.slug));
+  const sharedSeatIds = useSeatAvailability("gamingzone", zone?.slug ?? "", bookingDate, selectedSlot);
 
   useEffect(() => {
     clearSeats();
@@ -96,9 +100,9 @@ export default function GamingZoneDetailPage({
 
     return buildSeatLayout({
       totalSeats: zone.totalSeats,
-      bookedSeatIds: getBookedSeatIds("gamingzone", zone.slug, bookingDate, selectedSlot),
+      bookedSeatIds: [...new Set([...getBookedSeatIds("gamingzone", zone.slug, bookingDate, selectedSlot), ...sharedSeatIds])],
     });
-  }, [zone, bookingDate, selectedSlot, getBookedSeatIds]);
+  }, [zone, bookingDate, selectedSlot, getBookedSeatIds, sharedSeatIds]);
 
   if (!zone) {
     return (
@@ -165,7 +169,11 @@ export default function GamingZoneDetailPage({
             variant="secondary"
             size="icon"
             className="rounded-full glass"
-            onClick={() => setIsFavorite((value) => !value)}
+            onClick={async () => {
+              if (!user || !zone) { router.push("/login"); return; }
+              try { await toggleFavorite(user.uid, "gamingzone", zone.slug); }
+              catch { toast.error("Could not save this favorite."); }
+            }}
           >
             <Heart className={cn("h-5 w-5", isFavorite && "fill-red-500 text-red-500")} />
           </Button>

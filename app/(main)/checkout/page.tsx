@@ -133,6 +133,7 @@ function CheckoutContent() {
     clearBooking,
   } = useBookingStore();
   const addBooking = useAppStore((state) => state.addBooking);
+  const completeBooking = useAppStore((state) => state.completeBooking);
   const addPayment = useAppStore((state) => state.addPayment);
   const addSavedPaymentMethod = useAppStore((state) => state.addSavedPaymentMethod);
   const allBookings = useAppStore((state) => state.bookings);
@@ -345,11 +346,13 @@ function CheckoutContent() {
   };
 
   const finalizeBooking = async ({
+    bookingId,
     method,
     providerName,
     transactionRef,
     providerOrderId,
   }: {
+    bookingId: string;
     method: PaymentOption;
     providerName: "razorpay" | "demo";
     transactionRef: string;
@@ -359,66 +362,41 @@ function CheckoutContent() {
       return;
     }
 
-    if (!seatsStillAvailable()) {
-      toast.error("Some selected seats were just booked by another payment. Please reselect seats.");
-      router.push(
-        currentItem.type === "event"
-          ? `/events/${currentItem.id}`
-          : currentItem.type === "gamingzone"
-          ? `/gamingzone/${currentItem.id}`
-          : "/bookings"
-      );
-      return;
+    try {
+      const booking = await completeBooking(bookingId, method, transactionRef, providerOrderId);
+      await addPayment({
+        userId: user.uid,
+        bookingId: booking.id,
+        amount: total,
+        paymentMethod: method,
+        paymentStatus: "success",
+        transactionRef,
+        providerOrderId,
+        providerName,
+      });
+      try { await maybeSavePaymentMethod(); } catch { toast.error("Booking succeeded, but the payment method could not be saved."); }
+      setConfirmedBooking(booking);
+      clearBooking();
+      toast.success("Payment successful and booking confirmed");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message.toLowerCase().includes("seat") || message.includes("23505")) {
+        toast.error("A selected seat was claimed by another customer. Please reselect your seats. If payment was taken, contact support for a refund.");
+      } else {
+        toast.error("Payment succeeded, but the booking could not be confirmed. Contact support with your payment reference.");
+      }
     }
-
-    const booking = await addBooking({
-      userId: user.uid,
-      itemId: currentItem.id,
-      itemType: currentItem.type,
-      title: currentItem.title,
-      image: currentItem.image,
-      location: currentItem.location,
-      bookingDate: bookingDate || new Date().toISOString().slice(0, 10),
-      bookingTime: bookingTime || "Flexible",
-      selectedSeats,
-      quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
-      totalPrice: total,
-      bookingStatus: "confirmed",
-      paymentStatus: "paid",
-      paymentMethod: method,
-      transactionRef,
-      providerOrderId,
-    });
-
-    await addPayment({
-      userId: user.uid,
-      bookingId: booking.id,
-      amount: total,
-      paymentMethod: method,
-      paymentStatus: "success",
-      transactionRef,
-      providerOrderId,
-      providerName,
-    });
-    await maybeSavePaymentMethod();
-
-    setConfirmedBooking(booking);
-    clearBooking();
-    toast.success("Payment successful and booking confirmed");
   };
 
-  const handleDemoPayment = async () => {
+  const handleDemoPayment = async (bookingId: string) => {
     setIsProcessing(true);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    await finalizeBooking({
-      method: paymentMethod,
-      providerName: "demo",
-      transactionRef: `demo_${Date.now()}`,
-    });
-    setIsProcessing(false);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await finalizeBooking({ bookingId, method: paymentMethod, providerName: "demo", transactionRef: `demo_${Date.now()}` });
+    } finally { setIsProcessing(false); }
   };
 
-  const handleLivePayment = async () => {
+  const handleLivePayment = async (bookingId: string) => {
     if (!currentItem || !user) {
       return;
     }
@@ -429,7 +407,7 @@ function CheckoutContent() {
     if (!razorpayLoaded || !window.Razorpay) {
       setIsProcessing(false);
       toast.error("Unable to load Razorpay checkout. Falling back to demo payment.");
-      await handleDemoPayment();
+      await handleDemoPayment(bookingId);
       return;
     }
 
@@ -444,6 +422,7 @@ function CheckoutContent() {
           itemId: currentItem.id,
           bookingDate,
           bookingTime,
+          bookingId,
         },
       }),
     });
@@ -451,7 +430,7 @@ function CheckoutContent() {
     if (!createOrderResponse.ok) {
       setIsProcessing(false);
       toast.error("Live payment is not configured yet. Using demo payment flow instead.");
-      await handleDemoPayment();
+      await handleDemoPayment(bookingId);
       return;
     }
 
@@ -491,6 +470,7 @@ function CheckoutContent() {
 
         const verification = await verifyResponse.json();
         await finalizeBooking({
+          bookingId,
           method: paymentMethod,
           providerName: "razorpay",
           transactionRef: verification.transactionRef,
@@ -530,17 +510,43 @@ function CheckoutContent() {
       return;
     }
 
+    let heldBooking;
+    try {
+      heldBooking = await addBooking({
+        userId: user.uid,
+        itemId: currentItem.id,
+        itemType: currentItem.type,
+        title: currentItem.title,
+        image: currentItem.image,
+        location: currentItem.location,
+        bookingDate: bookingDate || new Date().toISOString().slice(0, 10),
+        bookingTime: bookingTime || "Flexible",
+        selectedSeats,
+        quantity: selectedSeats.length > 0 ? selectedSeats.length : Math.max(quantity, 1),
+        totalPrice: total,
+        bookingStatus: "pending",
+        paymentStatus: "pending",
+        paymentMethod,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      toast.error(message.toLowerCase().includes("seat") || message.includes("23505")
+        ? "One or more selected seats were just reserved by another customer. Please choose different seats."
+        : "Could not reserve this booking. Please try again.");
+      return;
+    }
+
     if (paymentMethod === "qr") {
-      await handleDemoPayment();
+      await handleDemoPayment(heldBooking.id);
       return;
     }
 
     if (liveGatewayReady) {
-      await handleLivePayment();
+      await handleLivePayment(heldBooking.id);
       return;
     }
 
-    await handleDemoPayment();
+    await handleDemoPayment(heldBooking.id);
   };
 
   if (!currentItem) {

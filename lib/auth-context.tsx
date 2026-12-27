@@ -6,6 +6,30 @@ import { supabase } from "./supabase";
 import { useAuthStore, useAppStore } from "./store";
 import type { AppUser, UserProfile } from "./types";
 
+async function refreshAccountData(userId: string) {
+  if (!supabase) return;
+  const [preferences, bookings, payments, notifications, favorites] = await Promise.all([
+    supabase.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
+    supabase.from("app_bookings").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+    supabase.from("app_payments").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+    supabase.from("notifications").select("id,user_id,kind,title,body,read_at,created_at,related_app_booking_id").eq("user_id", userId).order("created_at", { ascending: false }),
+    supabase.from("app_favorites").select("user_id,item_type,item_id,created_at").eq("user_id", userId),
+  ]);
+  const queryError = preferences.error || bookings.error || payments.error || notifications.error || favorites.error;
+  if (queryError) {
+    console.error("Supabase account data refresh failed", queryError.message);
+    return;
+  }
+  useAppStore.getState().replaceAccountData(
+    userId,
+    preferences.data,
+    bookings.data ?? [],
+    payments.data ?? [],
+    notifications.data ?? [],
+    favorites.data ?? [],
+  );
+}
+
 interface AuthContextType {
   user: AppUser | null;
   profile: UserProfile | null;
@@ -32,7 +56,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { user, profile, loading, setUser, setProfile, setLoading, logout } = useAuthStore();
   const initializeUser = useAppStore((state) => state.initializeUser);
   const hydrateUserProfile = useAppStore((state) => state.hydrateUserProfile);
-  const replaceAccountData = useAppStore((state) => state.replaceAccountData);
 
   useEffect(() => {
     const client = supabase;
@@ -78,15 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      const [preferences, bookings, payments] = await Promise.all([
-        client.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle(),
-        client.from("app_bookings").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
-        client.from("app_payments").select("*").eq("user_id", user.id).order("created_at", { ascending: false }),
-      ]);
       if (!active) return;
-      if (preferences.data || bookings.data || payments.data) {
-        replaceAccountData(user.id, preferences.data, bookings.data ?? [], payments.data ?? []);
-      }
+      await refreshAccountData(user.id);
       setLoading(false);
     };
 
@@ -95,7 +111,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.setTimeout(() => { if (active) void loadAccount(session?.user ?? null); }, 0);
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
-  }, [hydrateUserProfile, initializeUser, logout, replaceAccountData, setLoading, setProfile, setUser]);
+  }, [hydrateUserProfile, initializeUser, logout, setLoading, setProfile, setUser]);
+
+  useEffect(() => {
+    const client = supabase;
+    const userId = user?.id;
+    if (!client || !userId) return;
+    let active = true;
+    const refresh = () => { if (active) void refreshAccountData(userId); };
+    const channel = client.channel(`account-data:${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "user_preferences", filter: `user_id=eq.${userId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_bookings", filter: `user_id=eq.${userId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_payments", filter: `user_id=eq.${userId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_favorites", filter: `user_id=eq.${userId}` }, refresh)
+      .subscribe();
+    return () => { active = false; void client.removeChannel(channel); };
+  }, [user?.id]);
 
   const value: AuthContextType = {
     user,

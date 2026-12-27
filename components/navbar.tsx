@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Gamepad2,
@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useAuth } from "@/lib/auth-context";
-import { buildNotifications } from "@/lib/notifications";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -43,19 +42,11 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, profile, signOut, loading } = useAuth();
   const uid = user?.uid || "__guest__";
-  const bookings = useAppStore((state) => state.bookings);
-  const payments = useAppStore((state) => state.payments);
+  const notifications = useAppStore((state) => state.notifications);
   const displayName = profile?.fullName || user?.displayName || "User";
   const avatarSrc = profile?.avatarUrl || profile?.photoURL || user?.photoURL || "";
   const avatarInitial = displayName.charAt(0) || user?.email?.charAt(0).toUpperCase() || "U";
-  const unreadCount = useMemo(
-    () =>
-      buildNotifications(
-        bookings.filter((booking) => booking.userId === uid),
-        payments.filter((payment) => payment.userId === uid)
-      ).filter((item) => item.unread).length,
-    [bookings, payments, uid]
-  );
+  const unreadCount = notifications.filter((item) => item.userId === uid && !item.isRead).length;
 
   const handleSignOut = async () => {
     try {

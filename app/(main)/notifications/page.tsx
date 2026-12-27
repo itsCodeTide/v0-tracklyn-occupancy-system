@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Bell, CheckCircle2, CreditCard, Radio, Ticket, Zap } from "lucide-react";
 import { AuthRequired } from "@/components/auth-required";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/auth-context";
-import { buildNotifications } from "@/lib/notifications";
 import { useAppStore } from "@/lib/store";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 const categoryMeta = {
   booking: { icon: Ticket, className: "bg-primary/15 text-primary" },
@@ -19,19 +20,10 @@ const categoryMeta = {
 export default function NotificationsPage() {
   const { user } = useAuth();
   const uid = user?.uid || "__guest__";
-  const allBookings = useAppStore((state) => state.bookings);
-  const allPayments = useAppStore((state) => state.payments);
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 15000);
-    return () => window.clearInterval(interval);
-  }, []);
-
-  const bookings = useMemo(() => allBookings.filter((booking) => booking.userId === uid), [allBookings, uid]);
-  const payments = useMemo(() => allPayments.filter((payment) => payment.userId === uid), [allPayments, uid]);
-  const notifications = useMemo(() => buildNotifications(bookings, payments), [bookings, payments, now]);
-  const unreadCount = notifications.filter((item) => item.unread).length;
+  const accountNotifications = useAppStore((state) => state.notifications);
+  const markNotificationRead = useAppStore((state) => state.markNotificationRead);
+  const notifications = useMemo(() => accountNotifications.filter((item) => item.userId === uid), [accountNotifications, uid]);
+  const unreadCount = notifications.filter((item) => !item.isRead).length;
 
   if (!user) {
     return <AuthRequired title="Sign in to view notifications" />;
@@ -86,7 +78,9 @@ export default function NotificationsPage() {
               </div>
             ) : (
               notifications.map((item) => {
-                const meta = categoryMeta[item.category];
+                const category = item.type === "payment" || item.type === "refund" ? "payment" :
+                  item.type === "booking" || item.type === "event" || item.type === "tournament" || item.type === "session" ? "booking" : "system";
+                const meta = categoryMeta[category];
                 const Icon = meta.icon;
 
                 return (
@@ -97,13 +91,17 @@ export default function NotificationsPage() {
                     <div className="flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-medium">{item.title}</p>
-                        {item.unread && <Badge>New</Badge>}
+                        {!item.isRead && <Badge>New</Badge>}
                         <span className="text-xs text-muted-foreground">
                           {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
                         </span>
                       </div>
-                      <p className="mt-1 text-sm text-muted-foreground">{item.body}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{item.message}</p>
                     </div>
+                    {!item.isRead && <Button variant="ghost" size="sm" onClick={async () => {
+                      try { await markNotificationRead(item.id); }
+                      catch { toast.error("Could not mark this notification as read."); }
+                    }}>Mark read</Button>}
                   </div>
                 );
               })

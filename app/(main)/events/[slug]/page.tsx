@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,6 +23,7 @@ import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/a
 import { useAuth } from "@/lib/auth-context";
 import { events } from "@/lib/seed-data";
 import { useAppStore, useBookingStore } from "@/lib/store";
+import { useSeatAvailability } from "@/lib/use-seat-availability";
 import { toast } from "sonner";
 
 export default function EventDetailPage({
@@ -34,8 +35,11 @@ export default function EventDetailPage({
   const event = events.find((item) => item.slug === slug);
   const router = useRouter();
   const { user } = useAuth();
-  const [liked, setLiked] = useState(false);
   const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
+  const favorites = useAppStore((state) => state.favorites);
+  const toggleFavorite = useAppStore((state) => state.toggleFavorite);
+  const liked = Boolean(user && favorites.some((favorite) => favorite.userId === user.uid && favorite.itemType === "event" && favorite.itemId === event?.slug));
+  const sharedSeatIds = useSeatAvailability("event", event?.slug ?? "", event?.date ?? "", event?.time ?? "");
   const { selectedSeats, setBookingDate, setBookingTime, setCurrentItem, clearSeats } = useBookingStore();
 
   useEffect(() => {
@@ -56,10 +60,10 @@ export default function EventDetailPage({
 
     return buildSeatLayout({
       totalSeats: event.totalSeats,
-      bookedSeatIds: getBookedSeatIds("event", event.slug, event.date, event.time),
+      bookedSeatIds: [...new Set([...getBookedSeatIds("event", event.slug, event.date, event.time), ...sharedSeatIds])],
       seatCap: Math.min(event.totalSeats, 80),
     });
-  }, [event, getBookedSeatIds]);
+  }, [event, getBookedSeatIds, sharedSeatIds]);
 
   if (!event) {
     return (
@@ -121,7 +125,11 @@ export default function EventDetailPage({
             variant="secondary"
             size="icon"
             className="rounded-full glass"
-            onClick={() => setLiked((value) => !value)}
+            onClick={async () => {
+              if (!user || !event) { router.push("/login"); return; }
+              try { await toggleFavorite(user.uid, "event", event.slug); }
+              catch { toast.error("Could not save this favorite."); }
+            }}
           >
             <Heart className={liked ? "h-5 w-5 fill-red-500 text-red-500" : "h-5 w-5"} />
           </Button>
