@@ -6,7 +6,7 @@ import { supabase } from "./supabase";
 import { useAuthStore, useAppStore } from "./store";
 import type { AppUser, UserProfile } from "./types";
 
-async function refreshAccountData(userId: string) {
+export async function refreshAccountData(userId: string) {
   if (!supabase) return;
   const [preferences, bookings, payments, notifications, favorites] = await Promise.all([
     supabase.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
@@ -120,6 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     const refresh = () => { if (active) void refreshAccountData(userId); };
     const channel = client.channel(`account-data:${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles", filter: `id=eq.${userId}` }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "user_preferences", filter: `user_id=eq.${userId}` }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "app_bookings", filter: `user_id=eq.${userId}` }, refresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "app_payments", filter: `user_id=eq.${userId}` }, refresh)

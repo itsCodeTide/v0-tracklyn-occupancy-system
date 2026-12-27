@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import Image from "next/image";
 import { motion } from "framer-motion";
 import { Search, Coffee, Filter, Leaf, Plus, Minus, ShoppingCart } from "lucide-react";
@@ -21,12 +21,13 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { cafeItems } from "@/lib/seed-data";
+import { usePublicCatalog } from "@/lib/use-public-catalog";
 import { useRouter } from "next/navigation";
 import { useBookingStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { supabase } from "@/lib/supabase";
 
 const categories = ["all", "snacks", "beverages", "combos", "meals"];
 
@@ -39,6 +40,7 @@ interface CartItem {
 }
 
 export default function CafePage() {
+  const { cafeItems, cafes } = usePublicCatalog();
   const router = useRouter();
   const { user } = useAuth();
   const { setCurrentItem, setQuantity, setBookingDate, setBookingTime, clearSeats } = useBookingStore();
@@ -46,6 +48,31 @@ export default function CafePage() {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [selectedCafeId, setSelectedCafeId] = useState("");
+  const [reservationDate, setReservationDate] = useState("");
+  const [reservationTime, setReservationTime] = useState("19:00");
+  const [partySize, setPartySize] = useState(2);
+  const [reservations, setReservations] = useState<Array<{ id: string; reference: string; starts_at: string; party_size: number; status: string; cafes?: { name: string } | null }>>([]);
+
+  const loadReservations = async () => {
+    if (!user || !supabase) { setReservations([]); return; }
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) return;
+    const response = await fetch("/api/cafes/reservations", { headers: { Authorization: `Bearer ${session.access_token}` } });
+    if (response.ok) setReservations((await response.json()).reservations ?? []);
+  };
+
+  useEffect(() => {
+    if (!selectedCafeId && cafes.length) setSelectedCafeId(cafes[0].id);
+  }, [cafes, selectedCafeId]);
+  useEffect(() => { void loadReservations(); }, [user?.id]);
+  useEffect(() => {
+    if (!supabase || !user?.id) return;
+    const channel = supabase.channel(`cafe-reservations:${user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "cafe_reservations", filter: `customer_id=eq.${user.id}` }, () => { void loadReservations(); })
+      .subscribe();
+    return () => { void supabase?.removeChannel(channel); };
+  }, [user?.id]);
 
   const filteredItems = useMemo(() => {
     let items = [...cafeItems];
@@ -61,7 +88,7 @@ export default function CafePage() {
     }
 
     return items;
-  }, [searchQuery, selectedCategory]);
+  }, [cafeItems, searchQuery, selectedCategory]);
 
   const addToCart = (item: typeof cafeItems[0]) => {
     const existingItem = cart.find((c) => c.id === item.id);
@@ -122,6 +149,7 @@ export default function CafePage() {
       price: cartTotal,
       location: "Tracklyn Gaming Cafe",
       subtitle: `${cartItemsCount} item${cartItemsCount > 1 ? "s" : ""} in cart`,
+      orderItems: cart.map((item) => ({ itemId: item.id, title: item.title, unitPrice: item.price, quantity: item.quantity })),
     });
     clearSeats();
     setBookingDate(format(new Date(), "yyyy-MM-dd"));
@@ -129,6 +157,32 @@ export default function CafePage() {
     setQuantity(1);
     setIsCartOpen(false);
     router.push("/checkout");
+  };
+
+  const createReservation = async () => {
+    if (!user || !supabase) { toast.error("Sign in to reserve a cafe table."); return; }
+    if (!selectedCafeId || !reservationDate || !reservationTime) { toast.error("Choose a cafe, date, and time."); return; }
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) { toast.error("Please sign in again."); return; }
+    const response = await fetch("/api/cafes/reservations", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ cafeId: selectedCafeId, startsAt: new Date(`${reservationDate}T${reservationTime}`).toISOString(), partySize }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) { toast.error(result.error || "Reservation could not be saved."); return; }
+    toast.success(`Cafe reservation saved: ${result.reservation.reference}`);
+    await loadReservations();
+  };
+
+  const cancelReservation = async (reservationId: string) => {
+    if (!supabase) return;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) { toast.error("Please sign in again."); return; }
+    const response = await fetch("/api/cafes/reservations", { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ reservationId }) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) { toast.error(result.error || "Could not cancel reservation."); return; }
+    toast.success("Reservation cancelled.");
+    await loadReservations();
   };
 
   return (
@@ -270,6 +324,24 @@ export default function CafePage() {
           </div>
         </div>
       </div>
+
+      <section className="mx-auto grid max-w-7xl gap-5 px-4 py-8 lg:grid-cols-2 lg:px-8">
+        <div className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-xl font-semibold">Reserve a cafe table</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Reservations are saved to your Supabase account.</p>
+          {cafes.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <select value={selectedCafeId} onChange={(event) => setSelectedCafeId(event.target.value)} className="rounded border bg-background px-3 py-2 sm:col-span-2">{cafes.map((cafe) => <option key={cafe.id} value={cafe.id}>{cafe.name} · {cafe.city}</option>)}</select>
+            <input type="date" min={format(new Date(), "yyyy-MM-dd")} value={reservationDate} onChange={(event) => setReservationDate(event.target.value)} className="rounded border bg-background px-3 py-2" />
+            <input type="time" value={reservationTime} onChange={(event) => setReservationTime(event.target.value)} className="rounded border bg-background px-3 py-2" />
+            <label className="flex items-center gap-3 text-sm">Guests<input type="number" min="1" max="20" value={partySize} onChange={(event) => setPartySize(Number(event.target.value))} className="w-20 rounded border bg-background px-3 py-2" /></label>
+            <Button onClick={() => void createReservation()}>{user ? "Request reservation" : "Sign in to reserve"}</Button>
+          </div> : <p className="mt-4 text-sm text-muted-foreground">No verified cafes are listed yet.</p>}
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-5">
+          <h2 className="text-xl font-semibold">Your cafe reservations</h2>
+          {!user ? <p className="mt-3 text-sm text-muted-foreground">Sign in to view reservations.</p> : reservations.length ? <div className="mt-3 divide-y">{reservations.map((reservation) => <div key={reservation.id} className="flex items-center justify-between gap-3 py-3 text-sm"><div><p className="font-medium">{reservation.cafes?.name || "Cafe"} · {reservation.party_size} guests</p><p className="text-muted-foreground">{new Date(reservation.starts_at).toLocaleString()} · {reservation.reference} · {reservation.status}</p></div>{reservation.status === "REQUESTED" && <Button variant="outline" size="sm" onClick={() => void cancelReservation(reservation.id)}>Cancel</Button>}</div>)}</div> : <p className="mt-3 text-sm text-muted-foreground">No reservations yet.</p>}
+        </div>
+      </section>
 
       {/* Menu Items */}
       <div className="mx-auto max-w-7xl px-4 lg:px-8 py-8">

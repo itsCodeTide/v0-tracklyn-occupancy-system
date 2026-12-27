@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { SeatSelector } from "@/components/seat-selector";
 import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
 import { useAuth } from "@/lib/auth-context";
-import { events } from "@/lib/seed-data";
+import { usePublicCatalog } from "@/lib/use-public-catalog";
 import { useAppStore, useBookingStore } from "@/lib/store";
 import { useSeatAvailability } from "@/lib/use-seat-availability";
 import { toast } from "sonner";
@@ -32,6 +32,7 @@ export default function EventDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = use(params);
+  const { events, loading: catalogLoading } = usePublicCatalog();
   const event = events.find((item) => item.slug === slug);
   const router = useRouter();
   const { user } = useAuth();
@@ -66,6 +67,7 @@ export default function EventDetailPage({
   }, [event, getBookedSeatIds, sharedSeatIds]);
 
   if (!event) {
+    if (catalogLoading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Loading event…</div>;
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">

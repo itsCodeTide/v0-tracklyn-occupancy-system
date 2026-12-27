@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
-import { gamingZones, tournaments, events } from "@/lib/seed-data";
+import { usePublicCatalog } from "@/lib/use-public-catalog";
 
 const stats = [
   { label: "Gaming Zones", value: "50+", icon: Gamepad2 },
@@ -83,6 +83,7 @@ const testimonials = [
 ];
 
 export default function HomePage() {
+  const { gamingZones, tournaments, events } = usePublicCatalog();
   return (
     <div className="min-h-screen bg-background">
       <Navbar />

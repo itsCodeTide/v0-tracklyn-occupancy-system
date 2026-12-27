@@ -9,11 +9,12 @@ import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { tournaments } from "@/lib/seed-data";
+import { usePublicCatalog } from "@/lib/use-public-catalog";
 
 const gameTypes = ["All Games", "Valorant", "BGMI", "CS2", "FIFA 24"];
 
 export default function TournamentsPage() {
+  const { tournaments } = usePublicCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGame, setSelectedGame] = useState("All Games");
   const [sortBy, setSortBy] = useState("date");
@@ -45,7 +46,7 @@ export default function TournamentsPage() {
     }
 
     return filtered;
-  }, [searchQuery, selectedGame, sortBy]);
+  }, [tournaments, searchQuery, selectedGame, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">

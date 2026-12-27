@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { gamingZones } from "@/lib/seed-data";
+import { usePublicCatalog } from "@/lib/use-public-catalog";
 
 const locations = [
   "All Locations",
@@ -28,6 +28,7 @@ const locations = [
 ];
 
 export default function GamingZonePage() {
+  const { gamingZones } = usePublicCatalog();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedLocation, setSelectedLocation] = useState("All Locations");
   const [sortBy, setSortBy] = useState("featured");
@@ -73,7 +74,7 @@ export default function GamingZonePage() {
     }
 
     return zones;
-  }, [searchQuery, selectedLocation, sortBy, showAvailableOnly]);
+  }, [gamingZones, searchQuery, selectedLocation, sortBy, showAvailableOnly]);
 
   return (
     <div className="min-h-screen pb-20">

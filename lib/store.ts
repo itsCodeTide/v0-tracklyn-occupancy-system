@@ -56,9 +56,7 @@ interface AppDataState {
   addSavedPaymentMethod: (uid: string, method: Omit<SavedPaymentMethod, "id">) => Promise<void>;
   removeSavedPaymentMethod: (uid: string, methodId: string) => Promise<void>;
   addBooking: (booking: Omit<AppBooking, "id" | "createdAt">) => Promise<AppBooking>;
-  completeBooking: (bookingId: string, method: PaymentOption, transactionRef: string, providerOrderId?: string) => Promise<AppBooking>;
   updateBookingStatus: (bookingId: string, status: AppBooking["bookingStatus"]) => Promise<void>;
-  addPayment: (payment: Omit<AppPayment, "id" | "createdAt">) => Promise<AppPayment>;
   toggleFavorite: (uid: string, itemType: BookingItemType, itemId: string) => Promise<void>;
   markNotificationRead: (notificationId: string) => Promise<void>;
   replaceAccountData: (uid: string, preferences: Record<string, unknown> | null, rows: Record<string, unknown>[], paymentRows: Record<string, unknown>[], notificationRows: Record<string, unknown>[], favoriteRows: Record<string, unknown>[]) => void;
@@ -117,7 +115,7 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
     const { data, error } = await supabase.from("app_bookings").insert({
       user_id: booking.userId, item_id: booking.itemId, item_type: booking.itemType, title: booking.title,
       image: booking.image, location: booking.location ?? null, booking_date: booking.bookingDate, booking_time: booking.bookingTime,
-      selected_seats: booking.selectedSeats, quantity: booking.quantity, total_price_minor: Math.round(booking.totalPrice * 100),
+      selected_seats: booking.selectedSeats, order_items: booking.orderItems ?? [], quantity: booking.quantity, total_price_minor: Math.round(booking.totalPrice * 100),
       booking_status: booking.bookingStatus, payment_status: booking.paymentStatus, payment_method: booking.paymentMethod,
       transaction_ref: booking.transactionRef ?? null, provider_order_id: booking.providerOrderId ?? null,
     }).select("*").single();
@@ -126,41 +124,11 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
     set((state) => ({ bookings: [result, ...state.bookings] }));
     return result;
   },
-  completeBooking: async (bookingId, method, transactionRef, providerOrderId) => {
-    if (!supabase) throw new Error("Supabase configuration is missing.");
-    const { data, error } = await supabase.from("app_bookings").update({
-      booking_status: "confirmed", payment_status: "paid", payment_method: method,
-      transaction_ref: transactionRef, provider_order_id: providerOrderId ?? null,
-    }).eq("id", bookingId).select("*").single();
-    if (error) throw error;
-    const updated: AppBooking = {
-      id: data.id, userId: data.user_id, itemId: data.item_id, itemType: data.item_type,
-      title: data.title, image: data.image || "", location: data.location || undefined,
-      bookingDate: String(data.booking_date).slice(0, 10), bookingTime: data.booking_time,
-      selectedSeats: data.selected_seats || [], quantity: data.quantity, totalPrice: Number(data.total_price_minor) / 100,
-      bookingStatus: data.booking_status, paymentStatus: data.payment_status, paymentMethod: data.payment_method,
-      transactionRef: data.transaction_ref || undefined, providerOrderId: data.provider_order_id || undefined, createdAt: data.created_at,
-    };
-    set((state) => ({ bookings: state.bookings.map((booking) => booking.id === bookingId ? updated : booking) }));
-    return updated;
-  },
   updateBookingStatus: async (bookingId, status) => {
     if (!supabase) throw new Error("Supabase configuration is missing.");
     const { error } = await supabase.from("app_bookings").update({ booking_status: status }).eq("id", bookingId);
     if (error) throw error;
     set((state) => ({ bookings: state.bookings.map((booking) => booking.id === bookingId ? { ...booking, bookingStatus: status } : booking) }));
-  },
-  addPayment: async (payment) => {
-    if (!supabase) throw new Error("Supabase configuration is missing.");
-    const { data, error } = await supabase.from("app_payments").insert({
-      user_id: payment.userId, booking_id: payment.bookingId, amount_minor: Math.round(payment.amount * 100),
-      payment_method: payment.paymentMethod, payment_status: payment.paymentStatus, transaction_ref: payment.transactionRef ?? null,
-      provider_order_id: payment.providerOrderId ?? null, provider_name: payment.providerName,
-    }).select("*").single();
-    if (error) throw error;
-    const result: AppPayment = { ...payment, id: data.id, createdAt: data.created_at };
-    set((state) => ({ payments: [result, ...state.payments] }));
-    return result;
   },
   toggleFavorite: async (uid, itemType, itemId) => {
     if (!supabase) throw new Error("Supabase configuration is missing.");
@@ -189,6 +157,7 @@ export const useAppStore = create<AppDataState>()((set, get) => ({
       title: String(row.title), image: String(row.image || ""), location: row.location ? String(row.location) : undefined,
       bookingDate: String(row.booking_date).slice(0, 10), bookingTime: String(row.booking_time),
       selectedSeats: (row.selected_seats as Seat[]) || [], quantity: Number(row.quantity), totalPrice: Number(row.total_price_minor) / 100,
+      orderItems: (row.order_items as AppBooking["orderItems"]) || [],
       bookingStatus: row.booking_status as AppBooking["bookingStatus"], paymentStatus: row.payment_status as AppBooking["paymentStatus"],
       paymentMethod: (row.payment_method as PaymentOption) || "upi", transactionRef: row.transaction_ref ? String(row.transaction_ref) : undefined,
       providerOrderId: row.provider_order_id ? String(row.provider_order_id) : undefined, createdAt: String(row.created_at),

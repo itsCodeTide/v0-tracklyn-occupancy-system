@@ -30,9 +30,10 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatCurrency } from "@/lib/app-data";
-import { useAuth } from "@/lib/auth-context";
+import { refreshAccountData, useAuth } from "@/lib/auth-context";
 import { getDirectUpiConfig } from "@/lib/payment";
 import { useAppStore, useBookingStore } from "@/lib/store";
+import { supabase } from "@/lib/supabase";
 import type { AppBooking, PaymentOption } from "@/lib/types";
 import { toast } from "sonner";
 
@@ -133,8 +134,6 @@ function CheckoutContent() {
     clearBooking,
   } = useBookingStore();
   const addBooking = useAppStore((state) => state.addBooking);
-  const completeBooking = useAppStore((state) => state.completeBooking);
-  const addPayment = useAppStore((state) => state.addPayment);
   const addSavedPaymentMethod = useAppStore((state) => state.addSavedPaymentMethod);
   const allBookings = useAppStore((state) => state.bookings);
   const settingsMap = useAppStore((state) => state.settings);
@@ -347,33 +346,17 @@ function CheckoutContent() {
 
   const finalizeBooking = async ({
     bookingId,
-    method,
-    providerName,
-    transactionRef,
-    providerOrderId,
   }: {
     bookingId: string;
-    method: PaymentOption;
-    providerName: "razorpay" | "demo";
-    transactionRef: string;
-    providerOrderId?: string;
   }) => {
     if (!user || !currentItem) {
       return;
     }
 
     try {
-      const booking = await completeBooking(bookingId, method, transactionRef, providerOrderId);
-      await addPayment({
-        userId: user.uid,
-        bookingId: booking.id,
-        amount: total,
-        paymentMethod: method,
-        paymentStatus: "success",
-        transactionRef,
-        providerOrderId,
-        providerName,
-      });
+      await refreshAccountData(user.uid);
+      const booking = useAppStore.getState().bookings.find((item) => item.id === bookingId);
+      if (!booking || booking.paymentStatus !== "paid") throw new Error("Payment was received but the confirmed booking could not be loaded.");
       try { await maybeSavePaymentMethod(); } catch { toast.error("Booking succeeded, but the payment method could not be saved."); }
       setConfirmedBooking(booking);
       clearBooking();
@@ -391,8 +374,15 @@ function CheckoutContent() {
   const handleDemoPayment = async (bookingId: string) => {
     setIsProcessing(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      await finalizeBooking({ bookingId, method: paymentMethod, providerName: "demo", transactionRef: `demo_${Date.now()}` });
+      const session = await supabase?.auth.getSession();
+      const response = await fetch("/api/payments/demo", {
+        method: "POST", headers: { "Content-Type": "application/json", ...(session?.data.session?.access_token ? { Authorization: `Bearer ${session.data.session.access_token}` } : {}) },
+        body: JSON.stringify({ bookingId, paymentMethod }),
+      });
+      if (!response.ok) throw new Error((await response.json()).error || "Demo payment failed.");
+      await finalizeBooking({ bookingId });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Demo payment failed.");
     } finally { setIsProcessing(false); }
   };
 
@@ -411,20 +401,13 @@ function CheckoutContent() {
       return;
     }
 
+    const session = await supabase?.auth.getSession();
+    const accessToken = session?.data.session?.access_token;
+    if (!accessToken) { setIsProcessing(false); toast.error("Please sign in again before paying."); return; }
     const createOrderResponse = await fetch("/api/payments/create-order", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        amount: total,
-        receipt: `trk_${Date.now()}`,
-        notes: {
-          itemType: currentItem.type,
-          itemId: currentItem.id,
-          bookingDate,
-          bookingTime,
-          bookingId,
-        },
-      }),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ bookingId }),
     });
 
     if (!createOrderResponse.ok) {
@@ -459,8 +442,8 @@ function CheckoutContent() {
       handler: async (response: Record<string, string>) => {
         const verifyResponse = await fetch("/api/payments/verify", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(response),
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ ...response, bookingId, paymentMethod }),
         });
 
         if (!verifyResponse.ok) {
@@ -469,13 +452,7 @@ function CheckoutContent() {
         }
 
         const verification = await verifyResponse.json();
-        await finalizeBooking({
-          bookingId,
-          method: paymentMethod,
-          providerName: "razorpay",
-          transactionRef: verification.transactionRef,
-          providerOrderId: verification.providerOrderId,
-        });
+        await finalizeBooking({ bookingId });
       },
       modal: {
         ondismiss: () => toast.message("Payment window closed before completion."),
