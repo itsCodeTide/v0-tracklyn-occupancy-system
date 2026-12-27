@@ -40,10 +40,10 @@ export default function DashboardPage() {
   const profile = useMemo(
     () =>
       profiles[uid] || {
-        fullName: user.displayName || "Player One",
+        fullName: user.displayName || user.email?.split("@")[0] || "Player",
         email: user.email || "",
         phone: "",
-        city: "Surat",
+        city: "",
         bio: "",
         gamerTag: "@playerone",
         membership: "Free" as const,
