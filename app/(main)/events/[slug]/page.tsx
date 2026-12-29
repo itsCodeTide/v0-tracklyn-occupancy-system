@@ -1,258 +1,117 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  Calendar,
-  ChevronLeft,
-  Clock,
-  Heart,
-  MapPin,
-  Share2,
-  Ticket,
-  Users,
-} from "lucide-react";
-import { format } from "date-fns";
+import { Calendar, ChevronLeft, MapPin, Minus, Plus, Users } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { SeatSelector } from "@/components/seat-selector";
-import { buildSeatLayout, formatCurrency, getAvailabilitySummary } from "@/lib/app-data";
+import { fetchEventBySlug, type LiveEvent } from "@/lib/catalog-api";
+import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { useSeatAvailability } from "@/lib/use-seat-availability";
-import { events } from "@/lib/seed-data";
-import { useAppStore, useBookingStore } from "@/lib/store";
-import { toast } from "sonner";
 
-export default function EventDetailPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+export default function EventDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const event = events.find((item) => item.slug === slug);
   const router = useRouter();
   const { user } = useAuth();
-  const [liked, setLiked] = useState(false);
-  const getBookedSeatIds = useAppStore((state) => state.getBookedSeatIds);
-  const sharedSeatIds = useSeatAvailability("event", event?.slug ?? "", event?.date ?? "", event?.time ?? "");
-  const { selectedSeats, setBookingDate, setBookingTime, setCurrentItem, clearSeats } = useBookingStore();
+  const [event, setEvent] = useState<LiveEvent | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [qty, setQty] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    clearSeats();
-  }, [slug, clearSeats]);
-
-  useEffect(() => {
-    if (event) {
-      setBookingDate(event.date);
-      setBookingTime(event.time);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setEvent(await fetchEventBySlug(slug));
+    } finally {
+      setLoading(false);
     }
-  }, [event, setBookingDate, setBookingTime]);
+  }, [slug]);
 
-  const seatLayout = useMemo(() => {
-    if (!event) {
-      return [];
-    }
+  useEffect(() => { void load(); }, [load]);
 
-    return buildSeatLayout({
-      totalSeats: event.totalSeats,
-      bookedSeatIds: [...new Set([...getBookedSeatIds("event", event.slug, event.date, event.time), ...sharedSeatIds])],
-      seatCap: Math.min(event.totalSeats, 80),
-    });
-  }, [event, getBookedSeatIds, sharedSeatIds]);
-
-  if (!event) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold">Event Not Found</h1>
-          <Link href="/events">
-            <Button>Browse Events</Button>
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const availability = getAvailabilitySummary(seatLayout);
-  const totalPrice = selectedSeats.reduce((sum, seat) => sum + seat.price, 0);
-
-  const handleBookTickets = () => {
+  const handleRegister = async () => {
+    if (!event) return;
     if (!user) {
-      toast.error("Please sign in to book tickets");
-      router.push("/login");
+      toast.error("Please sign in to register for this event.");
+      router.push(`/login?redirect=/events/${slug}`);
       return;
     }
-
-    if (selectedSeats.length === 0) {
-      toast.error("Please select at least one seat");
-      return;
+    setSubmitting(true);
+    try {
+      const idempotencyKey = `evt_${event.id.slice(0, 8)}_${Date.now().toString(36)}`;
+      const res = await apiRequest<{ registration: { registration_reference: string; status: string } }>(
+        `/events/${event.id}/register`,
+        { method: "POST", body: JSON.stringify({ quantity: qty, idempotencyKey }) }
+      );
+      toast.success(`Registered! Reference: ${res.registration?.registration_reference || "Confirmed"}`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not complete registration.");
+    } finally {
+      setSubmitting(false);
     }
-
-    setCurrentItem({
-      id: event.slug,
-      type: "event",
-      title: event.title,
-      image: event.imageUrl,
-      price: event.priceInr,
-      location: event.location,
-      subtitle: `${selectedSeats.length} event seat${selectedSeats.length > 1 ? "s" : ""}`,
-    });
-
-    router.push("/checkout");
   };
+
+  if (loading) return <div className="mx-auto max-w-5xl px-4 py-16"><div className="h-96 animate-pulse rounded-2xl bg-card border border-border" /></div>;
+  if (!event) return <div className="min-h-[60vh] flex flex-col items-center justify-center"><h1 className="text-2xl font-bold mb-4">Event not found</h1><Link href="/events"><Button>Back to Events</Button></Link></div>;
+
+  const remaining = Math.max(0, event.max_attendees - (event.registered_count || 0));
+  const priceInr = Math.round((event.ticket_price_minor || 0) / 100);
 
   return (
     <div className="min-h-screen pb-20">
-      <div className="relative h-[300px] overflow-hidden lg:h-[400px]">
-        <Image src={event.imageUrl} alt={event.title} fill className="object-cover" priority />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-
-        <div className="absolute left-4 top-4 z-10">
-          <Link href="/events">
-            <Button variant="secondary" size="icon" className="rounded-full glass">
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
+      <div className="border-b border-border bg-card/40">
+        <div className="mx-auto max-w-5xl px-4 py-4">
+          <Link href="/events" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+            <ChevronLeft className="mr-1 h-4 w-4" /> Back to Events
           </Link>
-        </div>
-
-        <div className="absolute right-4 top-4 z-10 flex gap-2">
-          <Button
-            variant="secondary"
-            size="icon"
-            className="rounded-full glass"
-            onClick={() => setLiked((value) => !value)}
-          >
-            <Heart className={liked ? "h-5 w-5 fill-red-500 text-red-500" : "h-5 w-5"} />
-          </Button>
-          <Button variant="secondary" size="icon" className="rounded-full glass">
-            <Share2 className="h-5 w-5" />
-          </Button>
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl">
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <Badge variant="secondary">{event.category}</Badge>
-              {event.isFeatured && <Badge className="bg-accent text-accent-foreground">Featured</Badge>}
-            </div>
-            <h1 className="mb-4 text-3xl font-bold lg:text-4xl">{event.title}</h1>
-            <div className="flex flex-wrap items-center gap-6 text-muted-foreground">
-              <span className="flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-accent" />
-                {format(new Date(event.date), "EEEE, MMMM d, yyyy")}
-              </span>
-              <span className="flex items-center gap-2">
-                <Clock className="h-5 w-5 text-accent" />
-                {event.time}
-              </span>
-              <span className="flex items-center gap-2">
-                <MapPin className="h-5 w-5 text-accent" />
-                {event.location}
-              </span>
-            </div>
-          </div>
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-3">
-          <div className="space-y-8 lg:col-span-2">
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="mb-4 text-xl font-semibold">About Event</h2>
-              <p className="text-muted-foreground">{event.description}</p>
-
-              <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <Ticket className="mx-auto mb-2 h-6 w-6 text-accent" />
-                  <p className="text-lg font-bold">{availability.available}</p>
-                  <p className="text-sm text-muted-foreground">Seats Left</p>
-                </div>
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <Users className="mx-auto mb-2 h-6 w-6 text-accent" />
-                  <p className="text-lg font-bold">{availability.total}</p>
-                  <p className="text-sm text-muted-foreground">Visible Capacity</p>
-                </div>
-                <div className="rounded-xl bg-secondary/50 p-4 text-center">
-                  <p className="mb-2 text-lg font-bold text-gradient">{formatCurrency(event.priceInr)}</p>
-                  <p className="text-sm text-muted-foreground">Per Ticket</p>
-                </div>
-              </div>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.08 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <div className="mb-6 flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl font-semibold">Seat Selection</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Seats update live based on confirmed event bookings.
-                  </p>
-                </div>
-                <Badge variant="outline">{availability.booked} occupied</Badge>
-              </div>
-              <SeatSelector seatLayout={seatLayout} maxSeats={availability.available} />
-            </motion.div>
+      <div className="mx-auto max-w-5xl px-4 py-8 grid lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2 space-y-6">
+          <div className="relative h-72 sm:h-96 rounded-2xl overflow-hidden border border-border">
+            <Image src={event.poster_url || "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=1200"} alt={event.title} fill className="object-cover" />
           </div>
-
-          <div className="lg:col-span-1">
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="sticky top-24 space-y-6 rounded-2xl border border-border bg-card p-6"
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Ticket Price</p>
-                  <p className="text-3xl font-bold">{formatCurrency(event.priceInr)}</p>
-                </div>
-                <Badge variant="secondary">{event.category}</Badge>
-              </div>
-
-              <div className="space-y-4 border-t border-border pt-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Selected Seats</span>
-                  <span className="font-medium">{selectedSeats.length}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Seat IDs</span>
-                  <span className="max-w-[180px] truncate text-right text-sm">
-                    {selectedSeats.length > 0 ? selectedSeats.map((seat) => seat.id).join(", ") : "None yet"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between border-t border-border pt-2 font-semibold">
-                  <span>Total Amount</span>
-                  <span className="text-xl text-gradient">{formatCurrency(totalPrice)}</span>
-                </div>
-              </div>
-
-              <Button
-                className="w-full glow"
-                size="lg"
-                onClick={handleBookTickets}
-                disabled={selectedSeats.length === 0}
-              >
-                {selectedSeats.length === 0
-                  ? "Select Seats to Continue"
-                  : `Pay ${formatCurrency(totalPrice)}`}
-              </Button>
-
-              <p className="text-center text-xs text-muted-foreground">
-                {availability.available} seats remaining for this event.
-              </p>
-            </motion.div>
+          <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+            <Badge variant="secondary">{event.category}</Badge>
+            <h1 className="text-3xl font-bold">{event.title}</h1>
+            <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+              <span className="flex items-center gap-1.5"><Calendar className="h-4 w-4" />{new Date(event.starts_at).toLocaleString("en-IN")}</span>
+              <span className="flex items-center gap-1.5"><MapPin className="h-4 w-4" />{event.location}</span>
+              <span className="flex items-center gap-1.5"><Users className="h-4 w-4" />{remaining}/{event.max_attendees} spots left</span>
+            </div>
+            <p className="text-muted-foreground leading-relaxed">{event.description}</p>
           </div>
         </div>
+
+        <aside>
+          <div className="sticky top-24 rounded-2xl border border-border bg-card p-6 space-y-5">
+            <h2 className="text-xl font-bold">Register</h2>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Ticket Price</span>
+              <span className="text-lg font-bold">{priceInr === 0 ? "Free" : `₹${priceInr}`}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Quantity</span>
+              <div className="flex items-center gap-2">
+                <Button size="icon" variant="outline" onClick={() => setQty((q) => Math.max(1, q - 1))}><Minus className="h-4 w-4" /></Button>
+                <span className="w-8 text-center font-semibold">{qty}</span>
+                <Button size="icon" variant="outline" onClick={() => setQty((q) => Math.min(Math.min(10, remaining || 1), q + 1))}><Plus className="h-4 w-4" /></Button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between border-t border-border pt-4 font-bold">
+              <span>Total</span>
+              <span className="text-primary">{priceInr === 0 ? "Free" : `₹${priceInr * qty}`}</span>
+            </div>
+            <Button className="w-full glow" size="lg" disabled={submitting || remaining === 0} onClick={() => void handleRegister()}>
+              {remaining === 0 ? "Sold Out" : submitting ? "Registering..." : "Confirm Registration"}
+            </Button>
+          </div>
+        </aside>
       </div>
     </div>
   );

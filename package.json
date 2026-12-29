@@ -2,10 +2,21 @@
   "name": "tracklyn",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "dev:api": "npm run start:dev --workspace=apps/api",
+    "build": "npm run build --workspace=packages/shared && next build",
+    "build:shared": "npm run build --workspace=packages/shared",
+    "build:api": "npm run build --workspace=packages/shared && npm run build --workspace=apps/api",
+    "build:all": "npm run build:shared && npm run build --workspace=apps/api && next build",
     "start": "next start",
+    "start:api": "npm run start:prod --workspace=apps/api",
+    "test:api": "npm run test --workspace=apps/api",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {

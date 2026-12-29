@@ -132,6 +132,10 @@ Optimized for:
 
 - Vercel
 
+## Architecture documentation
+
+The current system design, frontend/API responsibilities, database model, core workflows, and operational guidance are documented in the [`architecture/`](architecture/README.md) folder.
+
 ---
 
 # 📂 Project Structure

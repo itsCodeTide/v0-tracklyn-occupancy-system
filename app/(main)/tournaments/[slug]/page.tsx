@@ -1,283 +1,150 @@
 "use client";
 
-import { use } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import {
-  Trophy,
-  Calendar,
-  Clock,
-  MapPin,
-  Users,
-  ChevronLeft,
-  Share2,
-  Heart,
-  CheckCircle,
-  AlertCircle,
-} from "lucide-react";
+import { Calendar, ChevronLeft, MapPin, Trophy, Users } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { tournaments } from "@/lib/seed-data";
-import { useBookingStore } from "@/lib/store";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { fetchTournamentBySlug, type LiveTournament } from "@/lib/catalog-api";
+import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
-import { toast } from "sonner";
-import { format } from "date-fns";
 
 export default function TournamentDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
   const router = useRouter();
   const { user } = useAuth();
-  const { setCurrentItem, setQuantity, setBookingDate, setBookingTime, clearSeats } = useBookingStore();
+  const [tournament, setTournament] = useState<LiveTournament | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [gamerTag, setGamerTag] = useState("");
+  const [teamName, setTeamName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const tournament = tournaments.find((t) => t.slug === slug);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setTournament(await fetchTournamentBySlug(slug));
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
 
-  if (!tournament) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-4">Tournament Not Found</h1>
-          <Link href="/tournaments">
-            <Button>Browse Tournaments</Button>
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  useEffect(() => { void load(); }, [load]);
 
-  const slotsFilledPercentage = ((tournament.totalSlots - tournament.availableSlots) / tournament.totalSlots) * 100;
-
-  const handleRegister = () => {
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tournament) return;
     if (!user) {
-      toast.error("Please sign in to register");
-      router.push("/login");
+      toast.error("Please sign in to register.");
+      router.push(`/login?redirect=/tournaments/${slug}`);
       return;
     }
-
-    setCurrentItem({
-      id: tournament.slug,
-      type: "tournament",
-      title: tournament.title,
-      image: tournament.imageUrl,
-      price: tournament.entryFeeInr,
-      location: tournament.location,
-      subtitle: `${tournament.gameType} tournament entry`,
-    });
-    clearSeats();
-    setBookingDate(tournament.date);
-    setBookingTime(tournament.time);
-    setQuantity(1);
-    router.push("/checkout");
+    setSubmitting(true);
+    try {
+      const idempotencyKey = `trn_${tournament.id.slice(0, 8)}_${Date.now().toString(36)}`;
+      const res = await apiRequest<{ participant: { registration_reference: string } }>(
+        `/tournaments/${tournament.id}/register`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            gamerTag: gamerTag.trim() || user.displayName || "Player",
+            teamName: tournament.team_size > 1 ? teamName.trim() : undefined,
+            idempotencyKey,
+          }),
+        }
+      );
+      toast.success(`Registered! Ref: ${res.participant?.registration_reference || "Confirmed"}`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Registration failed.");
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  if (loading) return <div className="mx-auto max-w-5xl px-4 py-16"><div className="h-96 animate-pulse rounded-2xl bg-card border border-border" /></div>;
+  if (!tournament) return <div className="min-h-[60vh] flex flex-col items-center justify-center"><h1 className="text-2xl font-bold mb-4">Tournament not found</h1><Link href="/tournaments"><Button>Back to Tournaments</Button></Link></div>;
+
+  const slotsLeft = Math.max(0, tournament.total_slots - (tournament.registered_count || 0));
+  const entryFee = Math.round((tournament.entry_fee_minor || 0) / 100);
+  const prizePool = Math.round((tournament.prize_pool_minor || 0) / 100);
 
   return (
     <div className="min-h-screen pb-20">
-      {/* Header */}
-      <div className="relative h-[350px] lg:h-[450px] overflow-hidden">
-        <Image
-          src={tournament.imageUrl}
-          alt={tournament.title}
-          fill
-          className="object-cover"
-          priority
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/70 to-transparent" />
-        
-        <div className="absolute top-4 left-4 z-10">
-          <Link href="/tournaments">
-            <Button variant="secondary" size="icon" className="rounded-full glass">
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
+      <div className="border-b border-border bg-card/40">
+        <div className="mx-auto max-w-5xl px-4 py-4">
+          <Link href="/tournaments" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground">
+            <ChevronLeft className="mr-1 h-4 w-4" /> Back to Tournaments
           </Link>
-        </div>
-
-        <div className="absolute top-4 right-4 z-10 flex gap-2">
-          <Button variant="secondary" size="icon" className="rounded-full glass">
-            <Heart className="h-5 w-5" />
-          </Button>
-          <Button variant="secondary" size="icon" className="rounded-full glass">
-            <Share2 className="h-5 w-5" />
-          </Button>
-        </div>
-
-        <div className="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
-          <div className="mx-auto max-w-7xl">
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              {tournament.isFeatured && (
-                <Badge className="bg-primary text-primary-foreground">Featured</Badge>
-              )}
-              <Badge variant="secondary">{tournament.gameType}</Badge>
-            </div>
-            <h1 className="text-3xl lg:text-5xl font-bold mb-4">{tournament.title}</h1>
-            <div className="flex flex-wrap items-center gap-6 text-muted-foreground">
-              <span className="flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-primary" />
-                {format(new Date(tournament.date), "EEEE, MMMM d, yyyy")}
-              </span>
-              <span className="flex items-center gap-2">
-                <Clock className="h-5 w-5 text-primary" />
-                {tournament.time}
-              </span>
-              <span className="flex items-center gap-2">
-                <MapPin className="h-5 w-5 text-primary" />
-                {tournament.location}
-              </span>
-            </div>
-          </div>
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 lg:px-8 py-8">
-        <div className="grid lg:grid-cols-3 gap-8">
-          {/* Left Content */}
-          <div className="lg:col-span-2 space-y-8">
-            {/* Stats */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="grid grid-cols-2 sm:grid-cols-4 gap-4"
-            >
-              <div className="rounded-2xl border border-border bg-card p-6 text-center">
-                <Trophy className="h-8 w-8 text-primary mx-auto mb-2" />
-                <p className="text-2xl font-bold text-gradient">
-                  ₹{(tournament.prizePoolInr / 100000).toFixed(1)}L
-                </p>
-                <p className="text-sm text-muted-foreground">Prize Pool</p>
-              </div>
-              <div className="rounded-2xl border border-border bg-card p-6 text-center">
-                <Users className="h-8 w-8 text-primary mx-auto mb-2" />
-                <p className="text-2xl font-bold">{tournament.teamSize}</p>
-                <p className="text-sm text-muted-foreground">Team Size</p>
-              </div>
-              <div className="rounded-2xl border border-border bg-card p-6 text-center">
-                <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center mx-auto mb-2">
-                  <span className="text-primary font-bold">{tournament.totalSlots}</span>
-                </div>
-                <p className="text-2xl font-bold">{tournament.availableSlots}</p>
-                <p className="text-sm text-muted-foreground">Slots Left</p>
-              </div>
-              <div className="rounded-2xl border border-border bg-card p-6 text-center">
-                <div className="h-8 w-8 rounded-full bg-primary/20 flex items-center justify-center mx-auto mb-2">
-                  <span className="text-primary font-bold">₹</span>
-                </div>
-                <p className="text-2xl font-bold">₹{tournament.entryFeeInr}</p>
-                <p className="text-sm text-muted-foreground">Entry Fee</p>
-              </div>
-            </motion.div>
-
-            {/* About */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="text-xl font-semibold mb-4">About Tournament</h2>
-              <p className="text-muted-foreground">{tournament.description}</p>
-            </motion.div>
-
-            {/* Rules */}
-            {tournament.rules && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="rounded-2xl border border-border bg-card p-6"
-              >
-                <h2 className="text-xl font-semibold mb-4">Tournament Rules</h2>
-                <ul className="space-y-3">
-                  {tournament.rules.map((rule, index) => (
-                    <li key={index} className="flex items-start gap-3">
-                      <CheckCircle className="h-5 w-5 text-primary mt-0.5 shrink-0" />
-                      <span className="text-muted-foreground">{rule}</span>
-                    </li>
-                  ))}
-                </ul>
-              </motion.div>
-            )}
-
-            {/* Bracket Placeholder */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="rounded-2xl border border-border bg-card p-6"
-            >
-              <h2 className="text-xl font-semibold mb-4">Tournament Bracket</h2>
-              <div className="rounded-xl bg-secondary/50 p-8 text-center">
-                <AlertCircle className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                <p className="text-muted-foreground">
-                  Bracket will be available once registration closes
-                </p>
-              </div>
-            </motion.div>
+      <div className="mx-auto max-w-5xl px-4 py-8 grid lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2 space-y-6">
+          <div className="relative h-72 sm:h-96 rounded-2xl overflow-hidden border border-border">
+            <Image src={tournament.image_url || "https://images.unsplash.com/photo-1542751110-97427bbecf20?w=1200"} alt={tournament.title} fill className="object-cover" />
           </div>
-
-          {/* Right Sidebar */}
-          <div className="lg:col-span-1">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="sticky top-24 rounded-2xl border border-border bg-card p-6 space-y-6"
-            >
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-muted-foreground">Slots Filled</span>
-                  <span className="text-sm font-medium">
-                    {tournament.totalSlots - tournament.availableSlots}/{tournament.totalSlots}
-                  </span>
-                </div>
-                <Progress value={slotsFilledPercentage} className="h-2" />
+          <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <Badge className="bg-primary/20 text-primary">{tournament.game_type}</Badge>
+              {tournament.format && <Badge variant="outline">{tournament.format.replaceAll("_", " ")}</Badge>}
+              <Badge variant="secondary">{tournament.status}</Badge>
+            </div>
+            <h1 className="text-3xl font-bold">{tournament.title}</h1>
+            <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+              <span className="flex items-center gap-1.5"><Calendar className="h-4 w-4" />{new Date(tournament.starts_at).toLocaleString("en-IN")}</span>
+              <span className="flex items-center gap-1.5"><MapPin className="h-4 w-4" />{tournament.location || "Online / Arena"}</span>
+              <span className="flex items-center gap-1.5"><Users className="h-4 w-4" />{tournament.team_size > 1 ? `Team of ${tournament.team_size}` : "Solo"} · {slotsLeft}/{tournament.total_slots} left</span>
+            </div>
+            <p className="text-muted-foreground">{tournament.description}</p>
+            {tournament.rules && (
+              <div className="pt-4 border-t border-border">
+                <h2 className="font-semibold mb-2">Rules & Format</h2>
+                <p className="text-sm text-muted-foreground whitespace-pre-line">{tournament.rules}</p>
               </div>
-
-              <div className="space-y-4 pt-4 border-t border-border">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Entry Fee</span>
-                  <span className="text-xl font-bold">₹{tournament.entryFeeInr}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Team Size</span>
-                  <span className="font-medium">{tournament.teamSize} Players</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">Prize Pool</span>
-                  <span className="font-medium text-gradient">
-                    ₹{(tournament.prizePoolInr / 100000).toFixed(1)} Lakh
-                  </span>
+            )}
+            {(tournament.tournament_results ?? []).length > 0 && (
+              <div className="pt-4 border-t border-border">
+                <h2 className="font-semibold mb-2 flex items-center gap-2"><Trophy className="h-4 w-4 text-primary" />Results</h2>
+                <div className="space-y-2">
+                  {tournament.tournament_results?.map((r) => (
+                    <div key={r.placement} className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
+                      <span>#{r.placement} · {r.display_name}</span>
+                      <span className="font-semibold">₹{Math.round((r.prize_awarded_minor || 0) / 100).toLocaleString("en-IN")}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
-
-              <div className="space-y-4 pt-4 border-t border-border">
-                <div className="rounded-xl bg-primary/10 p-4">
-                  <p className="text-sm font-medium text-primary mb-1">
-                    Only {tournament.availableSlots} slots remaining!
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Registration closes on {format(new Date(tournament.date), "MMM d")}
-                  </p>
-                </div>
-
-                <Button
-                  className="w-full glow"
-                  size="lg"
-                  onClick={handleRegister}
-                  disabled={tournament.availableSlots === 0}
-                >
-                  {tournament.availableSlots === 0
-                    ? "Registration Closed"
-                    : `Register Now - ₹${tournament.entryFeeInr}`}
-                </Button>
-
-                <p className="text-xs text-center text-muted-foreground">
-                  By registering, you agree to tournament rules and terms
-                </p>
-              </div>
-            </motion.div>
+            )}
           </div>
         </div>
+
+        <aside>
+          <form onSubmit={handleRegister} className="sticky top-24 rounded-2xl border border-border bg-card p-6 space-y-4">
+            <h2 className="text-xl font-bold">Join Tournament</h2>
+            <div className="grid grid-cols-2 gap-3 text-center rounded-xl bg-secondary/40 p-3">
+              <div><p className="text-lg font-bold text-gradient">₹{prizePool.toLocaleString("en-IN")}</p><p className="text-xs text-muted-foreground">Prize Pool</p></div>
+              <div><p className="text-lg font-bold">{entryFee === 0 ? "Free" : `₹${entryFee}`}</p><p className="text-xs text-muted-foreground">Entry Fee</p></div>
+            </div>
+            <div>
+              <Label>Gamer Tag / IGN</Label>
+              <Input required value={gamerTag} onChange={(e) => setGamerTag(e.target.value)} placeholder="YourInGameName" />
+            </div>
+            {tournament.team_size > 1 && (
+              <div>
+                <Label>Team Name</Label>
+                <Input required value={teamName} onChange={(e) => setTeamName(e.target.value)} placeholder="Your Squad Name" />
+              </div>
+            )}
+            <Button type="submit" className="w-full glow" size="lg" disabled={submitting || slotsLeft === 0}>
+              {slotsLeft === 0 ? "Tournament Full" : submitting ? "Registering..." : "Register Now"}
+            </Button>
+          </form>
+        </aside>
       </div>
     </div>
   );

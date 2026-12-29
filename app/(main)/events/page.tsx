@@ -1,11 +1,9 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { motion } from "framer-motion";
-import { Search, Calendar, MapPin, Users, Filter, Ticket } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Calendar, MapPin, Search, Users } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -15,183 +13,113 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { events } from "@/lib/seed-data";
-import { format } from "date-fns";
-
-const categories = ["All Categories", "Expo", "Meetup", "Social", "Workshop"];
+import { fetchPublishedEvents, mapLiveEvent } from "@/lib/catalog-api";
+import { useSupabaseRealtime } from "@/lib/use-realtime";
+import type { Event } from "@/lib/types";
 
 export default function EventsPage() {
+  const [events, setEvents] = useState<Event[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [sortBy, setSortBy] = useState("date");
 
+  const load = useCallback(async () => {
+    try {
+      const raw = await fetchPublishedEvents();
+      setEvents(raw.map(mapLiveEvent));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+  useSupabaseRealtime(["events"], () => { void load(); }, "events-list-rt");
+
+  const categories = useMemo(() => {
+    const s = new Set(events.map((e) => e.category).filter(Boolean));
+    return ["All Categories", ...Array.from(s).sort()];
+  }, [events]);
+
   const filteredEvents = useMemo(() => {
-    let filtered = [...events];
-
-    if (searchQuery) {
-      filtered = filtered.filter(
-        (e) =>
-          e.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          e.location.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+    let list = [...events];
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter((e) => e.title.toLowerCase().includes(q) || e.location.toLowerCase().includes(q));
     }
-
     if (selectedCategory !== "All Categories") {
-      filtered = filtered.filter((e) => e.category === selectedCategory);
+      list = list.filter((e) => e.category === selectedCategory);
     }
-
-    switch (sortBy) {
-      case "price":
-        filtered.sort((a, b) => a.priceInr - b.priceInr);
-        break;
-      case "seats":
-        filtered.sort((a, b) => b.availableSeats - a.availableSeats);
-        break;
-      default:
-        filtered.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    }
-
-    return filtered;
-  }, [searchQuery, selectedCategory, sortBy]);
+    if (sortBy === "price") list.sort((a, b) => a.priceInr - b.priceInr);
+    else if (sortBy === "seats") list.sort((a, b) => b.availableSeats - a.availableSeats);
+    else list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return list;
+  }, [events, searchQuery, selectedCategory, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">
-      {/* Header */}
-      <div className="bg-gradient-gaming py-12 lg:py-20 relative overflow-hidden">
-        <div className="absolute bottom-10 left-10 h-48 w-48 rounded-full bg-accent/10 blur-3xl" />
-        <div className="mx-auto max-w-7xl px-4 lg:px-8 relative">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <div className="h-12 w-12 rounded-xl bg-accent/20 flex items-center justify-center">
-                <Calendar className="h-6 w-6 text-accent" />
-              </div>
-              <h1 className="text-3xl lg:text-4xl font-bold">Events</h1>
-            </div>
-            <p className="text-muted-foreground max-w-2xl">
-              Discover gaming expos, meetups, workshops, and social events. 
-              Connect with fellow gamers and industry experts.
-            </p>
-          </motion.div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="sticky top-[73px] z-30 bg-background/95 backdrop-blur-sm border-b border-border">
-        <div className="mx-auto max-w-7xl px-4 lg:px-8 py-4">
-          <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search events..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-10"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-                <SelectTrigger className="w-[160px]">
-                  <Filter className="h-4 w-4 mr-2" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {cat}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="date">By Date</SelectItem>
-                  <SelectItem value="price">By Price</SelectItem>
-                  <SelectItem value="seats">By Availability</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Results */}
-      <div className="mx-auto max-w-7xl px-4 lg:px-8 py-8">
-        <div className="flex items-center justify-between mb-6">
-          <p className="text-muted-foreground">
-            Showing <span className="text-foreground font-medium">{filteredEvents.length}</span> events
+      <div className="bg-gradient-gaming py-12 lg:py-16 border-b border-border">
+        <div className="mx-auto max-w-7xl px-4 lg:px-8">
+          <h1 className="text-3xl lg:text-4xl font-bold mb-2">Gaming Events</h1>
+          <p className="text-muted-foreground max-w-2xl">
+            Discover LAN parties, expos, workshops, and community meetups with instant registration.
           </p>
         </div>
+      </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredEvents.map((event, index) => (
-            <motion.div
-              key={event.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: index * 0.05 }}
-            >
-              <Link href={`/events/${event.slug}`}>
-                <div className="group rounded-2xl border border-border bg-card overflow-hidden hover:border-primary/50 transition-all h-full">
-                  <div className="relative h-48 overflow-hidden">
-                    <Image
-                      src={event.imageUrl}
-                      alt={event.title}
-                      fill
-                      className="object-cover transition-transform group-hover:scale-105"
-                    />
-                    <div className="absolute top-4 left-4">
-                      <Badge variant="secondary">{event.category}</Badge>
-                    </div>
-                    {event.isFeatured && (
-                      <div className="absolute top-4 right-4">
-                        <Badge className="bg-accent text-accent-foreground">Featured</Badge>
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-background/60 to-transparent" />
+      <div className="mx-auto max-w-7xl px-4 lg:px-8 py-8 space-y-6">
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search events or locations..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
+          </div>
+          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+            <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+            <SelectContent>{categories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={sortBy} onValueChange={setSortBy}>
+            <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="date">Upcoming</SelectItem>
+              <SelectItem value="price">Price: Low</SelectItem>
+              <SelectItem value="seats">Most Spots</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => <div key={i} className="h-72 animate-pulse rounded-2xl border border-border bg-card" />)}
+          </div>
+        ) : filteredEvents.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center text-sm text-muted-foreground">
+            {events.length === 0 ? "No events published yet. Admins can publish events from the Admin Console." : "No events match your filters."}
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredEvents.map((ev) => (
+              <Link key={ev.id} href={`/events/${ev.slug}`}>
+                <div className="group rounded-2xl border border-border bg-card overflow-hidden hover:border-primary/50 transition-all h-full flex flex-col">
+                  <div className="relative h-44 overflow-hidden">
+                    <Image src={ev.imageUrl} alt={ev.title} fill className="object-cover transition-transform group-hover:scale-105" />
+                    <div className="absolute top-3 left-3"><Badge variant="secondary">{ev.category}</Badge></div>
                   </div>
-                  <div className="p-5">
-                    <h3 className="font-semibold text-lg group-hover:text-primary transition-colors">
-                      {event.title}
-                    </h3>
-                    <p className="text-sm text-muted-foreground mt-2 line-clamp-2">
-                      {event.description}
-                    </p>
-                    
-                    <div className="flex flex-col gap-2 mt-4">
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Calendar className="h-4 w-4" />
-                        {format(new Date(event.date), "EEE, MMM d")} at {event.time}
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <MapPin className="h-4 w-4" />
-                        {event.location.split(",")[0]}
-                      </div>
+                  <div className="p-5 flex flex-col flex-1">
+                    <h3 className="font-semibold text-lg group-hover:text-primary transition-colors">{ev.title}</h3>
+                    <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      <p className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" />{new Date(ev.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · {ev.time}</p>
+                      <p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{ev.location}</p>
                     </div>
-
-                    <div className="flex items-center justify-between mt-4 pt-4 border-t border-border">
-                      <div className="flex items-center gap-1 text-sm">
-                        <Ticket className="h-4 w-4 text-primary" />
-                        <span className="text-muted-foreground">
-                          {event.availableSeats} left
-                        </span>
-                      </div>
-                      <p className="font-bold text-lg">₹{event.priceInr}</p>
+                    <div className="mt-auto pt-4 flex items-center justify-between border-t border-border/50">
+                      <p className="font-semibold">{ev.priceInr === 0 ? "Free" : `₹${ev.priceInr}`}</p>
+                      <span className="text-xs text-muted-foreground flex items-center gap-1"><Users className="h-3.5 w-3.5" />{ev.availableSeats} spots left</span>
                     </div>
                   </div>
                 </div>
               </Link>
-            </motion.div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

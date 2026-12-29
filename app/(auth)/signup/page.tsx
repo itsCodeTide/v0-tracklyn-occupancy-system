@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -37,10 +37,21 @@ const features = [
 ];
 
 export default function SignupPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <SignupPageInner />
+    </Suspense>
+  );
+}
+
+function SignupPageInner() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const rawRedirect = searchParams.get("redirect") || "/";
+  const redirectTo = rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : "/";
   const { signUp, signInWithGoogle } = useAuth();
 
   const {
@@ -54,10 +65,10 @@ export default function SignupPage() {
   const onSubmit = async (data: SignupFormData) => {
     setIsLoading(true);
     try {
-      const hasSession = await signUp(data.email, data.password, data.fullName);
+      const hasSession = await signUp(data.email, data.password, data.fullName, redirectTo);
       if (hasSession) {
         toast.success("Account created successfully!");
-        router.push("/");
+        router.push(redirectTo);
       } else {
         toast.success("Check your email to confirm your account, then sign in.");
         router.push("/login");
@@ -72,7 +83,7 @@ export default function SignupPage() {
   const handleGoogleSignIn = async () => {
     setIsGoogleLoading(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(redirectTo);
     } catch (error: unknown) {
       toast.error(getAuthErrorMessage(error, "Failed to sign in with Google."));
     } finally {

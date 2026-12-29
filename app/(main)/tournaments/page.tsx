@@ -1,231 +1,122 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import { Calendar, Clock, Filter, MapPin, Search, Trophy } from "lucide-react";
-import { format } from "date-fns";
+import { Calendar, MapPin, Search, Trophy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { tournaments } from "@/lib/seed-data";
-
-const gameTypes = ["All Games", "Valorant", "BGMI", "CS2", "FIFA 24"];
+import { fetchPublishedTournaments, mapLiveTournament } from "@/lib/catalog-api";
+import { useSupabaseRealtime } from "@/lib/use-realtime";
+import type { Tournament } from "@/lib/types";
 
 export default function TournamentsPage() {
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGame, setSelectedGame] = useState("All Games");
   const [sortBy, setSortBy] = useState("date");
 
-  const filteredTournaments = useMemo(() => {
-    let filtered = [...tournaments];
-
-    if (searchQuery) {
-      filtered = filtered.filter(
-        (tournament) =>
-          tournament.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          tournament.gameType.toLowerCase().includes(searchQuery.toLowerCase())
-      );
+  const load = useCallback(async () => {
+    try {
+      const raw = await fetchPublishedTournaments();
+      setTournaments(raw.map(mapLiveTournament));
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
+  useEffect(() => { void load(); }, [load]);
+  useSupabaseRealtime(["tournaments"], () => { void load(); }, "tournaments-list-rt");
+
+  const gameTypes = useMemo(() => {
+    const s = new Set(tournaments.map((t) => t.gameType).filter(Boolean));
+    return ["All Games", ...Array.from(s).sort()];
+  }, [tournaments]);
+
+  const filtered = useMemo(() => {
+    let list = [...tournaments];
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter((t) => t.title.toLowerCase().includes(q) || t.gameType.toLowerCase().includes(q));
+    }
     if (selectedGame !== "All Games") {
-      filtered = filtered.filter((tournament) => tournament.gameType === selectedGame);
+      list = list.filter((t) => t.gameType === selectedGame);
     }
-
-    switch (sortBy) {
-      case "prize":
-        filtered.sort((a, b) => b.prizePoolInr - a.prizePoolInr);
-        break;
-      case "slots":
-        filtered.sort((a, b) => b.availableSlots - a.availableSlots);
-        break;
-      default:
-        filtered.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-    }
-
-    return filtered;
-  }, [searchQuery, selectedGame, sortBy]);
+    if (sortBy === "prize") list.sort((a, b) => b.prizePoolInr - a.prizePoolInr);
+    else if (sortBy === "slots") list.sort((a, b) => b.availableSlots - a.availableSlots);
+    else list.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return list;
+  }, [tournaments, searchQuery, selectedGame, sortBy]);
 
   return (
     <div className="min-h-screen pb-20">
-      <div className="relative overflow-hidden bg-gradient-gaming py-12 lg:py-20">
-        <div className="absolute right-10 top-10 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
-        <div className="relative mx-auto max-w-7xl px-4 lg:px-8">
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/20">
-                <Trophy className="h-6 w-6 text-primary" />
-              </div>
-              <h1 className="text-3xl font-bold lg:text-4xl">Tournaments</h1>
-            </div>
-            <p className="max-w-2xl text-muted-foreground">
-              Compete with the best players in exciting esports tournaments. Win massive prize
-              pools and earn recognition in the gaming community.
-            </p>
-          </motion.div>
-        </div>
-      </div>
-
-      <div className="sticky top-[73px] z-30 border-b border-border bg-background/95 backdrop-blur-sm">
-        <div className="mx-auto max-w-7xl px-4 py-4 lg:px-8">
-          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search tournaments..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                className="pl-10"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <Select value={selectedGame} onValueChange={setSelectedGame}>
-                <SelectTrigger className="w-[140px]">
-                  <Filter className="mr-2 h-4 w-4" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {gameTypes.map((game) => (
-                    <SelectItem key={game} value={game}>
-                      {game}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="date">By Date</SelectItem>
-                  <SelectItem value="prize">By Prize Pool</SelectItem>
-                  <SelectItem value="slots">By Slots</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-7xl px-4 py-8 lg:px-8">
-        <div className="mb-6 flex items-center justify-between">
-          <p className="text-muted-foreground">
-            Showing <span className="font-medium text-foreground">{filteredTournaments.length}</span> tournaments
+      <div className="bg-gradient-gaming py-12 lg:py-16 border-b border-border">
+        <div className="mx-auto max-w-7xl px-4 lg:px-8">
+          <h1 className="text-3xl lg:text-4xl font-bold mb-2 flex items-center gap-3">
+            <Trophy className="h-8 w-8 text-primary" /> Tournaments
+          </h1>
+          <p className="text-muted-foreground max-w-2xl">
+            Compete in official LAN and online esports brackets hosted by Tracklyn partner venues.
           </p>
         </div>
+      </div>
 
-        <div className="grid gap-6 md:grid-cols-2">
-          {filteredTournaments.map((tournament, index) => {
-            const isFifaCard = tournament.slug === "fifa-24-championship";
-            const imageSrc = isFifaCard ? "/fifa-24-championship.jpg" : tournament.imageUrl;
-            const overlayClass =
-              tournament.gameType === "FIFA 24"
-                ? "bg-[radial-gradient(circle_at_top_right,rgba(59,214,134,0.32),transparent_35%),linear-gradient(155deg,rgba(8,12,18,0.12),rgba(8,12,18,0.9))]"
-                : "bg-[radial-gradient(circle_at_top_right,rgba(197,78,255,0.22),transparent_35%),linear-gradient(155deg,rgba(8,12,18,0.12),rgba(8,12,18,0.9))]";
+      <div className="mx-auto max-w-7xl px-4 lg:px-8 py-8 space-y-6">
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input placeholder="Search tournaments or game..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10" />
+          </div>
+          <Select value={selectedGame} onValueChange={setSelectedGame}>
+            <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+            <SelectContent>{gameTypes.map((g) => <SelectItem key={g} value={g}>{g}</SelectItem>)}</SelectContent>
+          </Select>
+          <Select value={sortBy} onValueChange={setSortBy}>
+            <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="date">Upcoming</SelectItem>
+              <SelectItem value="prize">Highest Prize</SelectItem>
+              <SelectItem value="slots">Most Slots Left</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
 
-            return (
-              <motion.div
-                key={tournament.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4, delay: index * 0.05 }}
-              >
-                <Link href={`/tournaments/${tournament.slug}`}>
-                  <div
-                    className={`group relative min-h-[430px] overflow-hidden rounded-2xl border transition-all ${
-                      isFifaCard
-                        ? "border-primary/40 hover:border-primary glow"
-                        : "border-border hover:border-primary/50 hover:shadow-[0_20px_60px_rgba(0,0,0,0.28)]"
-                    }`}
-                  >
-                    <Image
-                      src={imageSrc}
-                      alt={tournament.title}
-                      fill
-                      sizes="(max-width: 768px) 100vw, 50vw"
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      priority={index < 2}
-                    />
-                    <div className={`absolute inset-0 ${overlayClass}`} />
-
-                    <div className="absolute left-4 top-4 flex flex-col gap-2">
-                      {tournament.isFeatured && (
-                        <Badge className="bg-primary text-primary-foreground">Featured</Badge>
-                      )}
-                      {isFifaCard && (
-                        <Badge className="w-fit border border-primary/30 bg-black/55 text-primary">
-                          FIFA Spotlight
-                        </Badge>
-                      )}
+        {loading ? (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => <div key={i} className="h-80 animate-pulse rounded-2xl border border-border bg-card" />)}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border bg-card p-12 text-center text-sm text-muted-foreground">
+            {tournaments.length === 0 ? "No tournaments published yet." : "No tournaments match your filters."}
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filtered.map((t) => (
+              <Link key={t.id} href={`/tournaments/${t.slug}`}>
+                <div className="group rounded-2xl border border-border bg-card overflow-hidden hover:border-primary/50 transition-all h-full flex flex-col">
+                  <div className="relative h-48 overflow-hidden">
+                    <Image src={t.imageUrl} alt={t.title} fill className="object-cover transition-transform group-hover:scale-105" />
+                    <div className="absolute top-3 left-3"><Badge className="bg-primary/20 text-primary border-primary/30">{t.gameType}</Badge></div>
+                  </div>
+                  <div className="p-5 flex flex-col flex-1">
+                    <h3 className="font-bold text-lg group-hover:text-primary transition-colors">{t.title}</h3>
+                    <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+                      <p className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" />{new Date(t.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} · {t.time}</p>
+                      <p className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" />{t.location}</p>
                     </div>
-
-                    <div className="absolute right-4 top-4">
-                      <Badge
-                        variant="secondary"
-                        className="border border-white/10 bg-black/35 text-white"
-                      >
-                        {tournament.gameType}
-                      </Badge>
-                    </div>
-
-                    <div className="absolute inset-x-0 bottom-0 p-5">
-                      <div className="rounded-2xl border border-white/10 bg-black/35 p-5 shadow-[0_18px_50px_rgba(0,0,0,0.35)] backdrop-blur-md">
-                        <h3 className="mb-2 text-xl font-bold text-white transition-colors group-hover:text-primary">
-                          {tournament.title}
-                        </h3>
-                        <div className="flex flex-wrap items-center gap-4 text-sm text-white/75">
-                          <span className="flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            {format(new Date(tournament.date), "MMM d, yyyy")}
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            {tournament.time}
-                          </span>
-                        </div>
-
-                        <p className="mt-4 line-clamp-2 text-sm text-white/75">{tournament.description}</p>
-
-                        <div className="mb-4 mt-4 grid grid-cols-3 gap-4">
-                          <div className="rounded-xl border border-white/10 bg-white/10 p-3 text-center">
-                            <p className="text-lg font-bold text-primary">
-                              ₹{(tournament.prizePoolInr / 1000).toFixed(0)}K
-                            </p>
-                            <p className="text-xs text-white/70">Prize Pool</p>
-                          </div>
-                          <div className="rounded-xl border border-white/10 bg-white/10 p-3 text-center">
-                            <p className="text-lg font-bold text-white">
-                              {tournament.availableSlots}/{tournament.totalSlots}
-                            </p>
-                            <p className="text-xs text-white/70">Slots Left</p>
-                          </div>
-                          <div className="rounded-xl border border-white/10 bg-white/10 p-3 text-center">
-                            <p className="text-lg font-bold text-white">{tournament.teamSize}</p>
-                            <p className="text-xs text-white/70">Team Size</p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between border-t border-white/10 pt-4">
-                          <div className="flex items-center gap-1 text-sm text-white/75">
-                            <MapPin className="h-3 w-3" />
-                            {tournament.location.split(",")[0]}
-                          </div>
-                          <div className="text-right">
-                            <p className="text-xs text-white/70">Entry Fee</p>
-                            <p className="text-lg font-bold text-white">₹{tournament.entryFeeInr}</p>
-                          </div>
-                        </div>
-                      </div>
+                    <div className="mt-auto pt-4 grid grid-cols-3 gap-2 text-center border-t border-border/50">
+                      <div><p className="font-bold text-gradient text-sm">₹{t.prizePoolInr.toLocaleString("en-IN")}</p><p className="text-[11px] text-muted-foreground">Prize</p></div>
+                      <div><p className="font-bold text-sm">{t.availableSlots}/{t.totalSlots}</p><p className="text-[11px] text-muted-foreground">Slots</p></div>
+                      <div><p className="font-bold text-sm">{t.entryFeeInr === 0 ? "Free" : `₹${t.entryFeeInr}`}</p><p className="text-[11px] text-muted-foreground">Entry</p></div>
                     </div>
                   </div>
-                </Link>
-              </motion.div>
-            );
-          })}
-        </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

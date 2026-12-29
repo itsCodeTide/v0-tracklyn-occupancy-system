@@ -2,223 +2,270 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Gamepad2, Monitor } from "lucide-react";
+import {
+  BarChart3,
+  Bell,
+  Building2,
+  Calendar,
+  Coffee,
+  CreditCard,
+  ExternalLink,
+  Gamepad2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Ticket,
+  Trophy,
+  Users,
+  X,
+} from "lucide-react";
 import { useAdminAuth } from "@/lib/admin-auth-context";
-import { adminSupabase } from "@/lib/admin-supabase";
-import { ContentManagement } from "@/app/admin/content-management";
+import { apiRequest } from "@/lib/api-client";
+import { useSupabaseRealtime } from "@/lib/use-realtime";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { OverviewSection, type DashboardPayload } from "@/app/admin/sections/overview-section";
+import {
+  BusinessesSection,
+  EventsSection,
+  TournamentsSection,
+  VenuesCrudSection,
+} from "@/app/admin/sections/catalog-sections";
+import {
+  BookingsSection,
+  NotificationsBroadcastSection,
+  PaymentsSection,
+  ReviewsSection,
+  SettingsSection,
+  UsersSection,
+} from "@/app/admin/sections/operations-sections";
 
-type Overview = { users: number; venues: number; bookings: number; capturedPayments: number; grossCapturedMinor: number };
-type Venue = { id: string; name: string; city: string; status: string; approval_status: string };
-type AdminUser = { id: string; email: string; full_name: string; role: string; account_status: string };
-type Booking = { id: string; reference: string; customer_email_snapshot: string; status: string; payment_status: string; total_amount_minor: number; starts_at: string };
-type Station = { id: string; venue_id: string; name: string; station_code: string; category: string; hourly_rate_minor: number; status: string; min_duration_minutes: number; max_duration_minutes: number };
-type Cafe = { id: string; name: string; slug: string; owner_name: string; owner_email: string; contact_phone: string | null; city: string; status: string; verification_status: string };
-type CafeReservation = { id: string; reference: string; customer_name_snapshot: string; customer_email_snapshot: string; starts_at: string; party_size: number; status: string; cafes: { name: string } | null };
-type MenuItem = { id: string; cafe_id: string; name: string; description: string; category: string; price_minor: number; is_available: boolean };
-type AdminData = { overview: Overview | null; venues: Venue[]; users: AdminUser[]; bookings: Booking[]; stations: Station[]; cafes: Cafe[]; cafeReservations: CafeReservation[] };
+type TabKey =
+  | "overview"
+  | "businesses"
+  | "gamezones"
+  | "cafes"
+  | "events"
+  | "tournaments"
+  | "bookings"
+  | "customers"
+  | "admins"
+  | "reviews"
+  | "payments"
+  | "analytics"
+  | "notifications"
+  | "settings";
 
-const money = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(minor / 100);
+const navItems: Array<{ key: TabKey; label: string; icon: React.ElementType; platformOnly?: boolean }> = [
+  { key: "overview", label: "Overview", icon: LayoutDashboard },
+  { key: "businesses", label: "Businesses", icon: Building2 },
+  { key: "gamezones", label: "Gamezones", icon: Gamepad2 },
+  { key: "cafes", label: "Gaming Cafes", icon: Coffee },
+  { key: "events", label: "Events", icon: Calendar },
+  { key: "tournaments", label: "Tournaments", icon: Trophy },
+  { key: "bookings", label: "Bookings", icon: Ticket },
+  { key: "customers", label: "Customers", icon: Users, platformOnly: true },
+  { key: "admins", label: "Administrators", icon: ShieldCheck, platformOnly: true },
+  { key: "reviews", label: "Reviews", icon: MessageSquare, platformOnly: true },
+  { key: "payments", label: "Payments", icon: CreditCard },
+  { key: "analytics", label: "Analytics", icon: BarChart3, platformOnly: true },
+  { key: "notifications", label: "Notifications", icon: Bell, platformOnly: true },
+  { key: "settings", label: "Settings", icon: Settings, platformOnly: true },
+];
 
-export default function AdminPage() {
+export default function AdminConsole() {
   const { user, profile, loading, signOut } = useAdminAuth();
-  const [data, setData] = useState<AdminData>({ overview: null, venues: [], users: [], bookings: [], stations: [], cafes: [], cafeReservations: [] });
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [venueForm, setVenueForm] = useState({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
-  const [imageVenueId, setImageVenueId] = useState("");
-  const [venueImage, setVenueImage] = useState<File | null>(null);
-  const [stationForm, setStationForm] = useState({ venueId: "", stationCode: "", name: "", category: "PC", hourlyRate: "", minDuration: "60", maxDuration: "480", specs: "" });
-  const [bookingForm, setBookingForm] = useState({ customerEmail: "", stationId: "", startsAt: "", endsAt: "" });
-  const [inviteForm, setInviteForm] = useState({ email: "", fullName: "", role: "CUSTOMER" });
-  const [cafeForm, setCafeForm] = useState({ name: "", slug: "", ownerName: "", ownerEmail: "", phone: "", city: "", address: "" });
-  const [selectedCafeId, setSelectedCafeId] = useState("");
-  const [menuForm, setMenuForm] = useState({ name: "", category: "other", price: "", description: "" });
-  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
 
-  const api = useCallback(async (path: string, init?: RequestInit) => {
-    const { data: { session } } = await adminSupabase?.auth.getSession() ?? { data: { session: null } };
-    if (!session?.access_token) throw new Error("Your session expired. Sign in again.");
-    const response = await fetch(path, {
-      ...init,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}`, ...init?.headers },
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || "Admin request failed.");
-    return result;
+  const loadDashboard = useCallback(async () => {
+    try {
+      setApiError(null);
+      const data = await apiRequest<DashboardPayload>("/admin/dashboard");
+      setDashboard(data);
+    } catch (err) {
+      setApiError(
+        err instanceof Error
+          ? `${err.message} (Ensure NestJS API is running on NEXT_PUBLIC_API_URL, default http://localhost:4000.)`
+          : "Could not reach the Tracklyn API."
+      );
+    }
   }, []);
 
-  const load = useCallback(async () => {
-    setBusy(true);
-    setMessage("");
-    try {
-      const result = await api("/api/admin/overview");
-      setData({ overview: result, venues: result.venuesList, users: result.usersList, bookings: result.bookingsList, stations: result.stations, cafes: result.cafes, cafeReservations: result.cafeReservations });
-      setImageVenueId((current) => current || result.venuesList[0]?.id || "");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Unable to load admin data.");
-    } finally {
-      setBusy(false);
-    }
-  }, [api]);
-
-  const uploadVenueImage = async () => {
-    if (!imageVenueId || !venueImage) { setMessage("Choose a game zone and an image first."); return; }
-    setBusy(true);
-    setMessage("");
-    try {
-      const { data: { session } } = await adminSupabase?.auth.getSession() ?? { data: { session: null } };
-      if (!session?.access_token) throw new Error("Your session expired. Sign in again.");
-      const form = new FormData();
-      form.set("venueId", imageVenueId);
-      form.set("image", venueImage);
-      const response = await fetch("/api/admin/venues/image", { method: "POST", headers: { Authorization: `Bearer ${session.access_token}` }, body: form });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Image upload failed.");
-      setVenueImage(null);
-      setMessage("Game zone image saved and visible to customers.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Image upload failed.");
-    } finally { setBusy(false); }
-  };
-
-
   useEffect(() => {
-    if (profile?.role === "SUPER_ADMIN" && profile.accountStatus === "ACTIVE") void load();
-  }, [profile?.role, profile?.accountStatus, load]);
+    if (user && profile) void loadDashboard();
+  }, [user, profile, loadDashboard]);
 
-  useEffect(() => {
-    if (!selectedCafeId || profile?.role !== "SUPER_ADMIN") { setMenuItems([]); return; }
-    let active = true;
-    void api(`/api/admin/cafes/menu?cafeId=${encodeURIComponent(selectedCafeId)}`).then((result) => { if (active) setMenuItems(result.items); }).catch((error) => { if (active) setMessage(error instanceof Error ? error.message : "Could not load cafe menu."); });
-    return () => { active = false; };
-  }, [selectedCafeId, profile?.role, api]);
+  useSupabaseRealtime(
+    ["bookings", "venues", "events", "tournaments", "occupancy_snapshots"],
+    () => {
+      if (user && profile) void loadDashboard();
+    },
+    "admin-dashboard-rt"
+  );
 
-  const mutate = async (path: string, body: Record<string, string>) => {
-    setBusy(true);
-    setMessage("");
-    try {
-      await api(path, { method: "PATCH", body: JSON.stringify(body) });
-      await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Admin update failed.");
-      setBusy(false);
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (!user || !profile) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-4">
+        <div className="max-w-md w-full rounded-2xl border border-border bg-card p-8 text-center space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary">
+            <ShieldCheck className="h-6 w-6" />
+          </div>
+          <h1 className="text-2xl font-bold">Admin Console</h1>
+          <p className="text-sm text-muted-foreground">
+            Sign in with an active SUPER_ADMIN, PLATFORM_ADMIN, or VENUE_ADMIN account to manage Tracklyn.
+          </p>
+          <Link href="/admin/login" className="block">
+            <Button className="w-full">Go to Admin Login</Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleNav = navItems.filter(
+    (item) => !item.platformOnly || profile.isPlatformAdmin
+  );
+
+  const renderSection = () => {
+    switch (activeTab) {
+      case "overview":
+      case "analytics":
+        return <OverviewSection data={dashboard} />;
+      case "businesses":
+        return <BusinessesSection />;
+      case "gamezones":
+        return <VenuesCrudSection type="GAMEZONE" />;
+      case "cafes":
+        return <VenuesCrudSection type="GAMING_CAFE" />;
+      case "events":
+        return <EventsSection />;
+      case "tournaments":
+        return <TournamentsSection />;
+      case "bookings":
+        return <BookingsSection />;
+      case "customers":
+        return <UsersSection mode="customers" />;
+      case "admins":
+        return <UsersSection mode="admins" />;
+      case "reviews":
+        return <ReviewsSection />;
+      case "payments":
+        return <PaymentsSection />;
+      case "notifications":
+        return <NotificationsBroadcastSection />;
+      case "settings":
+        return <SettingsSection />;
+      default:
+        return <OverviewSection data={dashboard} />;
     }
   };
-
-  const submit = async (path: string, body: Record<string, unknown>, success: string) => {
-    setBusy(true);
-    setMessage("");
-    try {
-      const result = await api(path, { method: "POST", body: JSON.stringify(body) });
-      setMessage(success);
-      if (path === "/api/admin/venues") setVenueForm({ name: "", slug: "", city: "", address: "", timezone: "Asia/Kolkata", opensAt: "10:00", closesAt: "22:00", gameTitles: "", amenities: "" });
-      if (path === "/api/admin/stations") setStationForm((form) => ({ ...form, stationCode: "", name: "", specs: "" }));
-      if (path === "/api/admin/bookings/create") setBookingForm((form) => ({ ...form, stationId: "", startsAt: "", endsAt: "" }));
-      if (path === "/api/admin/users/invite") setInviteForm({ email: "", fullName: "", role: "CUSTOMER" });
-      if (path === "/api/admin/cafes") setCafeForm({ name: "", slug: "", ownerName: "", ownerEmail: "", phone: "", city: "", address: "" });
-      if (path === "/api/admin/cafes/menu") setMenuForm({ name: "", category: "other", price: "", description: "" });
-      await load();
-      setMessage(success);
-      return result;
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Admin action failed.");
-      setBusy(false);
-      return null;
-    }
-  };
-
-  if (loading) return <main className="mx-auto max-w-6xl p-8">Checking admin access…</main>;
-  if (!user) return <main className="mx-auto max-w-2xl p-8"><h1 className="text-2xl font-bold">Admin sign in required</h1><p className="mt-2 text-muted-foreground">Use the separate Supabase admin account with an active SUPER_ADMIN role.</p><Link className="mt-4 inline-block text-primary underline" href="/admin/login">Go to admin sign in</Link></main>;
-  if (profile?.role !== "SUPER_ADMIN" || profile.accountStatus !== "ACTIVE") return <main className="mx-auto max-w-2xl p-8"><h1 className="text-2xl font-bold">Admin access denied</h1><p className="mt-2 text-muted-foreground">This account does not have an active SUPER_ADMIN role in the Supabase profiles table.</p></main>;
-
-  const cards = [
-    ["Users", data.overview?.users ?? 0],
-    ["Venues", data.overview?.venues ?? 0],
-    ["Bookings", data.overview?.bookings ?? 0],
-    ["Captured payments", data.overview?.capturedPayments ?? 0],
-  ] as const;
-  const bookableStations = data.stations.filter((station) => station.status === "AVAILABLE" && data.venues.some((venue) => venue.id === station.venue_id && venue.status === "PUBLISHED" && venue.approval_status === "APPROVED"));
 
   return (
-    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-sm font-semibold uppercase tracking-widest text-primary">Tracklyn</p><h1 className="mt-2 text-3xl font-bold">Admin console</h1><p className="mt-1 text-muted-foreground">User, venue, booking and payment oversight.</p></div>
-        <div className="flex flex-wrap gap-2"><button onClick={() => void load()} disabled={busy} className="cursor-pointer rounded-lg border px-4 py-2 text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Loading…" : "Refresh"}</button><button onClick={() => void signOut()} className="cursor-pointer rounded-lg border px-4 py-2 text-sm hover:bg-muted">Sign out</button></div>
-      </header>
-      {message && <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">{message}</div>}
-      <ContentManagement />
-
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {cards.map(([label, value]) => <article key={label} className="rounded-xl border bg-card p-5"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-2 text-3xl font-bold">{value}</p></article>)}
-        <article className="rounded-xl border bg-card p-5 sm:col-span-2 lg:col-span-4"><p className="text-sm text-muted-foreground">Captured gross (from persisted payment rows)</p><p className="mt-2 text-2xl font-bold">{money(data.overview?.grossCapturedMinor ?? 0)}</p></article>
-      </section>
-
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Register a game zone</h2><p className="text-sm text-muted-foreground">Admin registered zones publish immediately and appear in Explore. Add real seats before customers can book.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/venues", venueForm, "Game zone published. Add real seats so customers can reserve it."); }}>
-          <input required maxLength={160} placeholder="Game zone name" value={venueForm.name} onChange={(event) => setVenueForm({ ...venueForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="URL slug (optional)" value={venueForm.slug} onChange={(event) => setVenueForm({ ...venueForm, slug: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="City" value={venueForm.city} onChange={(event) => setVenueForm({ ...venueForm, city: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Address" value={venueForm.address} onChange={(event) => setVenueForm({ ...venueForm, address: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
-          <input placeholder="Timezone" value={venueForm.timezone} onChange={(event) => setVenueForm({ ...venueForm, timezone: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <label className="grid gap-1 text-xs text-muted-foreground">Open<input required type="time" value={venueForm.opensAt} onChange={(event) => setVenueForm({ ...venueForm, opensAt: event.target.value })} className="rounded border bg-background px-3 py-2 text-sm text-foreground" /></label>
-          <label className="grid gap-1 text-xs text-muted-foreground">Close<input required type="time" value={venueForm.closesAt} onChange={(event) => setVenueForm({ ...venueForm, closesAt: event.target.value })} className="rounded border bg-background px-3 py-2 text-sm text-foreground" /></label>
-          <input placeholder="Available games (comma separated)" value={venueForm.gameTitles} onChange={(event) => setVenueForm({ ...venueForm, gameTitles: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
-          <input placeholder="Amenities (comma separated)" value={venueForm.amenities} onChange={(event) => setVenueForm({ ...venueForm, amenities: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
-          <button disabled={busy} className="cursor-pointer rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">Register game zone</button>
-        </form>
-      </section>
-
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Game zone cover image</h2><p className="text-sm text-muted-foreground">Upload a JPG, PNG, or WebP image up to 5 MB. The selected game zone image appears in Explore and its booking page.</p></div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <label className="grid gap-1 text-sm">Game zone<select value={imageVenueId} onChange={(event) => setImageVenueId(event.target.value)} className="min-h-11 rounded border bg-background px-3 py-2"><option value="">Choose game zone</option>{data.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label>
-          <label className="grid gap-1 text-sm">Cover image<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setVenueImage(event.target.files?.[0] ?? null)} className="min-h-11 rounded border bg-background px-3 py-2 text-sm file:mr-3 file:cursor-pointer" /></label>
-          <button type="button" onClick={() => void uploadVenueImage()} disabled={busy || !imageVenueId || !venueImage} className="min-h-11 cursor-pointer rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Saving…" : "Save image"}</button>
+    <div className="min-h-screen bg-background flex">
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 border-r border-border bg-sidebar transition-transform lg:static lg:translate-x-0 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-5">
+          <Link href="/" className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
+              <Gamepad2 className="h-5 w-5 text-primary-foreground" />
+            </div>
+            <div>
+              <p className="font-bold text-sm text-gradient">Tracklyn</p>
+              <p className="text-[10px] text-muted-foreground -mt-0.5">Admin Console</p>
+            </div>
+          </Link>
+          <button className="lg:hidden" onClick={() => setMobileOpen(false)}>
+            <X className="h-5 w-5" />
+          </button>
         </div>
-      </section>
 
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Seats and stations</h2><p className="text-sm text-muted-foreground">Each seat is a station record. New seats are available and become occupied only when a booking reserves a time.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/stations", { venueId: stationForm.venueId, stationCode: stationForm.stationCode, name: stationForm.name, category: stationForm.category, hardwareSpecs: stationForm.specs, hourlyRateMinor: Math.round(Number(stationForm.hourlyRate) * 100), minDurationMinutes: Number(stationForm.minDuration), maxDurationMinutes: Number(stationForm.maxDuration) }, "Seat added and available for booking."); }}>
-          <select required value={stationForm.venueId} onChange={(event) => setStationForm({ ...stationForm, venueId: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="">Choose game zone</option>{data.venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select>
-          <input required maxLength={40} placeholder="Seat code, e.g. A01" value={stationForm.stationCode} onChange={(event) => setStationForm({ ...stationForm, stationCode: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Display name" value={stationForm.name} onChange={(event) => setStationForm({ ...stationForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input placeholder="Specs, e.g. GPU:RTX 4090, Monitor:240Hz" value={stationForm.specs} onChange={(event) => setStationForm({ ...stationForm, specs: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" />
-          <select value={stationForm.category} onChange={(event) => setStationForm({ ...stationForm, category: event.target.value })} className="rounded border bg-background px-3 py-2">{["PC", "PLAYSTATION", "XBOX", "VR", "RACING_SIMULATOR", "PRIVATE_ROOM", "GENERAL"].map((category) => <option key={category}>{category}</option>)}</select>
-          <input required type="number" min="0" step="0.01" placeholder="Hourly price (INR)" value={stationForm.hourlyRate} onChange={(event) => setStationForm({ ...stationForm, hourlyRate: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input required type="number" min="30" max="720" step="30" aria-label="Minimum duration minutes" value={stationForm.minDuration} onChange={(event) => setStationForm({ ...stationForm, minDuration: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input required type="number" min="30" max="720" step="30" aria-label="Maximum duration minutes" value={stationForm.maxDuration} onChange={(event) => setStationForm({ ...stationForm, maxDuration: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Add seat</button>
-        </form>
-        <div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Zone</th><th className="p-3">Seat</th><th className="p-3">Category</th><th className="p-3">Rate/hour</th><th className="p-3">Status</th><th className="p-3">Manage</th></tr></thead><tbody>{data.stations.map((station) => <tr key={station.id} className="border-t"><td className="p-3">{data.venues.find((venue) => venue.id === station.venue_id)?.name ?? "Game zone"}</td><td className="p-3">{station.name} ({station.station_code})</td><td className="p-3">{station.category}</td><td className="p-3">{money(Number(station.hourly_rate_minor))}</td><td className="p-3">{station.status}</td><td className="p-3"><select aria-label={`Status for ${station.station_code}`} value={station.status} disabled={busy} onChange={(event) => void mutate("/api/admin/stations", { stationId: station.id, status: event.target.value })} className="rounded border bg-background px-2 py-1">{["AVAILABLE", "MAINTENANCE", "DISABLED"].map((status) => <option key={status}>{status}</option>)}</select></td></tr>)}{data.stations.length === 0 && <tr><td colSpan={6} className="p-5 text-muted-foreground">No seats configured yet. Add the real seats for each venue.</td></tr>}</tbody></table></div>
-      </section>
+        <nav className="p-3 space-y-1 overflow-y-auto max-h-[calc(100vh-11rem)]">
+          {visibleNav.map((item) => {
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                onClick={() => {
+                  setActiveTab(item.key);
+                  setMobileOpen(false);
+                }}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                }`}
+              >
+                <item.icon className="h-4 w-4 shrink-0" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
 
-      <section className="space-y-4 rounded-xl border bg-card p-5">
-        <div><h2 className="text-xl font-semibold">Reserve a seat for a customer</h2><p className="text-sm text-muted-foreground">This creates a confirmed reservation with payment pending. It does not claim that money was collected.</p></div>
-        <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/bookings/create", { customerEmail: bookingForm.customerEmail, stationId: bookingForm.stationId, startsAt: new Date(bookingForm.startsAt).toISOString(), endsAt: new Date(bookingForm.endsAt).toISOString() }, "Reservation created. Payment remains pending."); }}>
-          <input required type="email" placeholder="Customer account email" value={bookingForm.customerEmail} onChange={(event) => setBookingForm({ ...bookingForm, customerEmail: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <div className="grid gap-2 sm:col-span-2 lg:col-span-5 sm:grid-cols-2 lg:grid-cols-3">{bookableStations.map((station) => <button type="button" key={station.id} aria-pressed={bookingForm.stationId === station.id} onClick={() => setBookingForm({ ...bookingForm, stationId: station.id })} className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-lg border p-3 text-left hover:border-primary ${bookingForm.stationId === station.id ? "border-primary bg-primary/10 ring-2 ring-primary/30" : "bg-background"}`}><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-primary">{station.category === "PC" ? <Monitor aria-hidden="true" className="h-5 w-5" /> : <Gamepad2 aria-hidden="true" className="h-5 w-5" />}</span><span className="min-w-0 flex-1"><strong className="block truncate">{data.venues.find((venue) => venue.id === station.venue_id)?.name}</strong><span className="text-xs text-muted-foreground">{station.name} · {station.station_code} · {money(Number(station.hourly_rate_minor))}/hr</span></span><span className="text-xs text-emerald-600">Available</span></button>)}{bookableStations.length === 0 && <p className="text-sm text-muted-foreground">No published seats are configured yet.</p>}</div>
-          <select required value={bookingForm.stationId} onChange={(event) => setBookingForm({ ...bookingForm, stationId: event.target.value })} className="rounded border bg-background px-3 py-2"><option value="">Choose seat</option>{data.stations.filter((station) => station.status === "AVAILABLE" && data.venues.some((venue) => venue.id === station.venue_id && venue.status === "PUBLISHED" && venue.approval_status === "APPROVED")).map((station) => <option key={station.id} value={station.id}>{data.venues.find((venue) => venue.id === station.venue_id)?.name} · {station.station_code}</option>)}</select>
-          <input required type="datetime-local" value={bookingForm.startsAt} onChange={(event) => setBookingForm({ ...bookingForm, startsAt: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <input required type="datetime-local" value={bookingForm.endsAt} onChange={(event) => setBookingForm({ ...bookingForm, endsAt: event.target.value })} className="rounded border bg-background px-3 py-2" />
-          <button disabled={busy || data.stations.length === 0} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Reserve seat</button>
-        </form>
-      </section>
+        <div className="absolute bottom-0 inset-x-0 border-t border-sidebar-border p-4 space-y-3 bg-sidebar">
+          <div className="flex items-center justify-between">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold">{profile.fullName || profile.email}</p>
+              <Badge variant="outline" className="mt-1 text-[10px]">{profile.role}</Badge>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="w-full" onClick={() => void signOut()}>
+            <LogOut className="mr-2 h-3.5 w-3.5" />
+            Sign Out
+          </Button>
+        </div>
+      </aside>
 
-      <section className="space-y-3"><h2 className="text-xl font-semibold">Venue approvals</h2><div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Venue</th><th className="p-3">City</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead><tbody>{data.venues.map((venue) => <tr key={venue.id} className="border-t"><td className="p-3 font-medium">{venue.name}</td><td className="p-3">{venue.city || "—"}</td><td className="p-3">{venue.approval_status} / {venue.status}</td><td className="flex flex-wrap gap-2 p-3">{venue.approval_status !== "APPROVED" && <button disabled={busy} onClick={() => void mutate("/api/admin/venues", { venueId: venue.id, decision: "approve" })} className="rounded border px-2 py-1">Approve</button>}{venue.approval_status !== "REJECTED" && <button disabled={busy} onClick={() => void mutate("/api/admin/venues", { venueId: venue.id, decision: "reject" })} className="rounded border px-2 py-1">Reject</button>}{venue.status !== "SUSPENDED" && <button disabled={busy} onClick={() => void mutate("/api/admin/venues", { venueId: venue.id, decision: "suspend" })} className="rounded border px-2 py-1 text-destructive">Suspend</button>}</td></tr>)}{data.venues.length === 0 && <tr><td colSpan={4} className="p-5 text-muted-foreground">No persisted venues yet.</td></tr>}</tbody></table></div></section>
+      {/* Main content */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/95 px-4 backdrop-blur lg:px-8">
+          <div className="flex items-center gap-3">
+            <button className="lg:hidden rounded-md p-2 hover:bg-secondary" onClick={() => setMobileOpen(true)}>
+              <Menu className="h-5 w-5" />
+            </button>
+            <h1 className="text-lg font-bold capitalize">{activeTab}</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => void loadDashboard()}>
+              <RefreshCw className="mr-2 h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            <Link href="/" target="_blank">
+              <Button size="sm" variant="ghost">
+                View Site <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </div>
+        </header>
 
-      <section className="space-y-3"><h2 className="text-xl font-semibold">Users and roles</h2><div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Role</th><th className="p-3">Status</th><th className="p-3">Manage</th></tr></thead><tbody>{data.users.map((item) => <tr key={item.id} className="border-t"><td className="p-3">{item.full_name || "—"}</td><td className="p-3">{item.email}</td><td className="p-3"><select aria-label={`Role for ${item.email}`} value={item.role} disabled={busy || item.id === user.uid} onChange={(event) => void mutate("/api/admin/users", { userId: item.id, role: event.target.value })} className="rounded border bg-background px-2 py-1">{["CUSTOMER", "VENUE_OWNER", "VENUE_STAFF", "SUPER_ADMIN"].map((role) => <option key={role}>{role}</option>)}</select></td><td className="p-3">{item.account_status}</td><td className="p-3"><button disabled={busy || item.id === user.uid} onClick={() => void mutate("/api/admin/users", { userId: item.id, accountStatus: item.account_status === "ACTIVE" ? "SUSPENDED" : "ACTIVE" })} className="rounded border px-2 py-1">{item.account_status === "ACTIVE" ? "Suspend" : "Reactivate"}</button></td></tr>)}{data.users.length === 0 && <tr><td colSpan={5} className="p-5 text-muted-foreground">No persisted users yet.</td></tr>}</tbody></table></div></section>
-
-      <section className="space-y-3 rounded-xl border bg-card p-5"><div><h2 className="text-xl font-semibold">Invite a user or another super admin</h2><p className="text-sm text-muted-foreground">Sends an email invitation and assigns the role on the server. Only an active super admin can invite another super admin.</p></div><form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/users/invite", inviteForm, "Invitation sent and role assigned."); }}><input required type="text" minLength={2} maxLength={120} placeholder="Full name" value={inviteForm.fullName} onChange={(event) => setInviteForm({ ...inviteForm, fullName: event.target.value })} className="rounded border bg-background px-3 py-2" /><input required type="email" placeholder="Email address" value={inviteForm.email} onChange={(event) => setInviteForm({ ...inviteForm, email: event.target.value })} className="rounded border bg-background px-3 py-2" /><select value={inviteForm.role} onChange={(event) => setInviteForm({ ...inviteForm, role: event.target.value })} className="rounded border bg-background px-3 py-2">{["CUSTOMER", "VENUE_OWNER", "VENUE_STAFF", "SUPER_ADMIN"].map((role) => <option key={role}>{role}</option>)}</select><button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Send invitation</button></form></section>
-
-      <section className="space-y-4 rounded-xl border bg-card p-5"><div><h2 className="text-xl font-semibold">Cafe registration and identity review</h2><p className="text-sm text-muted-foreground">New cafes remain private until an admin checks the owner and business details, then verifies them. Do not enter identity document numbers or scans here.</p></div><form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/cafes", cafeForm, "Cafe registered as pending verification."); }}><input required minLength={2} maxLength={160} placeholder="Cafe name" value={cafeForm.name} onChange={(event) => setCafeForm({ ...cafeForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" /><input placeholder="Slug (optional)" value={cafeForm.slug} onChange={(event) => setCafeForm({ ...cafeForm, slug: event.target.value })} className="rounded border bg-background px-3 py-2" /><input required minLength={2} maxLength={120} placeholder="Owner full name" value={cafeForm.ownerName} onChange={(event) => setCafeForm({ ...cafeForm, ownerName: event.target.value })} className="rounded border bg-background px-3 py-2" /><input required type="email" placeholder="Owner email" value={cafeForm.ownerEmail} onChange={(event) => setCafeForm({ ...cafeForm, ownerEmail: event.target.value })} className="rounded border bg-background px-3 py-2" /><input placeholder="Phone" value={cafeForm.phone} onChange={(event) => setCafeForm({ ...cafeForm, phone: event.target.value })} className="rounded border bg-background px-3 py-2" /><input placeholder="City" value={cafeForm.city} onChange={(event) => setCafeForm({ ...cafeForm, city: event.target.value })} className="rounded border bg-background px-3 py-2" /><input placeholder="Address" value={cafeForm.address} onChange={(event) => setCafeForm({ ...cafeForm, address: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2" /><button disabled={busy} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Register cafe</button></form><div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Cafe</th><th className="p-3">Owner</th><th className="p-3">Contact</th><th className="p-3">Verification</th><th className="p-3">Action</th></tr></thead><tbody>{data.cafes.map((cafe) => <tr key={cafe.id} className="border-t"><td className="p-3"><strong>{cafe.name}</strong><br /><span className="text-muted-foreground">{cafe.city || cafe.slug}</span></td><td className="p-3">{cafe.owner_name}</td><td className="p-3">{cafe.owner_email}<br />{cafe.contact_phone ?? ""}</td><td className="p-3">{cafe.verification_status} / {cafe.status}</td><td className="flex flex-wrap gap-2 p-3">{cafe.verification_status !== "VERIFIED" && <button disabled={busy} onClick={() => void mutate("/api/admin/cafes", { cafeId: cafe.id, decision: "verify" })} className="rounded border px-2 py-1">Verify and publish</button>}{cafe.verification_status === "PENDING" && <button disabled={busy} onClick={() => void mutate("/api/admin/cafes", { cafeId: cafe.id, decision: "reject" })} className="rounded border px-2 py-1">Reject</button>}{cafe.verification_status === "VERIFIED" && <button disabled={busy} onClick={() => void mutate("/api/admin/cafes", { cafeId: cafe.id, decision: "suspend" })} className="rounded border px-2 py-1">Suspend</button>}</td></tr>)}{data.cafes.length === 0 && <tr><td colSpan={5} className="p-5 text-muted-foreground">No cafes are registered yet.</td></tr>}</tbody></table></div></section>
-
-      <section className="space-y-4 rounded-xl border bg-card p-5"><div><h2 className="text-xl font-semibold">Cafe menu</h2><p className="text-sm text-muted-foreground">Menu items become visible when their cafe is verified and published.</p></div><form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(event) => { event.preventDefault(); void submit("/api/admin/cafes/menu", { cafeId: selectedCafeId, ...menuForm, priceMinor: Math.round(Number(menuForm.price) * 100) }, "Cafe menu item saved."); }}><select required value={selectedCafeId} onChange={(event) => setSelectedCafeId(event.target.value)} className="rounded border bg-background px-3 py-2"><option value="">Choose cafe</option>{data.cafes.map((cafe) => <option key={cafe.id} value={cafe.id}>{cafe.name} ({cafe.verification_status})</option>)}</select><input required placeholder="Item name" value={menuForm.name} onChange={(event) => setMenuForm({ ...menuForm, name: event.target.value })} className="rounded border bg-background px-3 py-2" /><select value={menuForm.category} onChange={(event) => setMenuForm({ ...menuForm, category: event.target.value })} className="rounded border bg-background px-3 py-2">{["snacks", "beverages", "combos", "meals", "other"].map((category) => <option key={category}>{category}</option>)}</select><input required type="number" min="0" step="0.01" placeholder="Price INR" value={menuForm.price} onChange={(event) => setMenuForm({ ...menuForm, price: event.target.value })} className="rounded border bg-background px-3 py-2" /><button disabled={busy || !selectedCafeId} className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">Add menu item</button><input placeholder="Short description" value={menuForm.description} onChange={(event) => setMenuForm({ ...menuForm, description: event.target.value })} className="rounded border bg-background px-3 py-2 sm:col-span-2 lg:col-span-5" /></form><div className="space-y-2">{menuItems.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><span>{item.name} · {item.category} · {money(Number(item.price_minor))}</span><button disabled={busy} onClick={() => void mutate("/api/admin/cafes/menu", { itemId: item.id, isAvailable: String(!item.is_available) })} className="rounded border px-3 py-1">{item.is_available ? "Hide" : "Show"}</button></div>)}{selectedCafeId && menuItems.length === 0 && <p className="text-sm text-muted-foreground">No menu items saved for this cafe yet.</p>}</div></section>
-
-      <section className="space-y-3 rounded-xl border bg-card p-5"><h2 className="text-xl font-semibold">Cafe reservations</h2><div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Cafe</th><th className="p-3">Customer</th><th className="p-3">When</th><th className="p-3">Party</th><th className="p-3">Status</th><th className="p-3">Manage</th></tr></thead><tbody>{data.cafeReservations.map((reservation) => <tr key={reservation.id} className="border-t"><td className="p-3">{reservation.cafes?.name ?? "Cafe"}<br /><span className="font-mono text-xs">{reservation.reference}</span></td><td className="p-3">{reservation.customer_name_snapshot}<br />{reservation.customer_email_snapshot}</td><td className="p-3">{new Date(reservation.starts_at).toLocaleString()}</td><td className="p-3">{reservation.party_size}</td><td className="p-3">{reservation.status}</td><td className="p-3">{reservation.status === "REQUESTED" && <button disabled={busy} onClick={() => void mutate("/api/admin/cafes/reservations", { reservationId: reservation.id, status: "CONFIRMED" })} className="rounded border px-2 py-1">Confirm</button>}</td></tr>)}{data.cafeReservations.length === 0 && <tr><td colSpan={6} className="p-5 text-muted-foreground">No cafe reservations yet.</td></tr>}</tbody></table></div></section>
-
-      <section className="space-y-3"><h2 className="text-xl font-semibold">Recent bookings</h2><div className="overflow-x-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-muted/60"><tr><th className="p-3">Reference</th><th className="p-3">Customer</th><th className="p-3">Starts</th><th className="p-3">Booking</th><th className="p-3">Payment</th><th className="p-3">Amount</th></tr></thead><tbody>{data.bookings.map((booking) => <tr key={booking.id} className="border-t"><td className="p-3 font-mono">{booking.reference}</td><td className="p-3">{booking.customer_email_snapshot}</td><td className="p-3">{new Date(booking.starts_at).toLocaleString("en-IN")}</td><td className="p-3">{booking.status}</td><td className="p-3">{booking.payment_status}</td><td className="p-3">{money(Number(booking.total_amount_minor))}</td></tr>)}{data.bookings.length === 0 && <tr><td colSpan={6} className="p-5 text-muted-foreground">No persisted bookings yet.</td></tr>}</tbody></table></div></section>
-    </main>
+        <main className="flex-1 p-4 lg:p-8 space-y-6">
+          {apiError && (
+            <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+              <strong>API Connection Notice:</strong> {apiError}
+            </div>
+          )}
+          {renderSection()}
+        </main>
+      </div>
+    </div>
   );
 }

@@ -7,9 +7,9 @@ The app uses Supabase Auth for email/password and Google sign-in. Customer profi
 Set these variables in `.env.local` and in the deployment environment:
 
 ```env
-NEXT_PUBLIC_SUPABASE_URL=https://jtowahdapgzbdhyaaxon.supabase.co
+NEXT_PUBLIC_SUPABASE_URL=https://grzwedejgdwpwzrzctvq.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<Supabase publishable key>
-SUPABASE_URL=https://jtowahdapgzbdhyaaxon.supabase.co
+SUPABASE_URL=https://grzwedejgdwpwzrzctvq.supabase.co
 SUPABASE_SECRET_KEY=<server-only Supabase secret key>
 ```
 
@@ -19,16 +19,19 @@ Apply the checked-in database migrations to the project:
 
 ```bash
 npx supabase login
-npx supabase link --project-ref jtowahdapgzbdhyaaxon
+npx supabase link --project-ref grzwedejgdwpwzrzctvq
 npx supabase db push
 ```
 
 ## Google OAuth
 
 1. In Google Cloud Console, configure the OAuth consent screen and create an OAuth 2.0 Web application client.
-2. Add `https://jtowahdapgzbdhyaaxon.supabase.co/auth/v1/callback` as an authorized redirect URI in that Google OAuth client.
+2. Add `https://grzwedejgdwpwzrzctvq.supabase.co/auth/v1/callback` as an authorized redirect URI in that Google OAuth client.
 3. In Supabase Dashboard, open **Authentication → Providers → Google**, enable Google, and enter the Google client ID and client secret. Save the provider settings.
-4. In **Authentication → URL Configuration**, add each app URL to the redirect allow list, including `http://localhost:3000/` and the production origin with a trailing `/*` if needed.
+4. In **Authentication → URL Configuration**, set **Site URL** to `http://localhost:3000` (or your production domain) and add these Redirect URLs:
+   - `http://localhost:3000/auth/callback`
+   - `http://localhost:3000/**`
+   - `https://<your-production-domain>/auth/callback`
 5. In Google OAuth consent screen settings, publish or add the test users who need access.
 
 Google client credentials are not present in the repository environment. They must be configured in the dashboards above before Google sign-in works.

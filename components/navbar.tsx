@@ -17,6 +17,9 @@ import {
   Coffee,
   Bell,
   ChevronDown,
+  Compass,
+  Search,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,10 +36,11 @@ import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const navLinks = [
+  { href: "/explore", label: "Explore", icon: Compass },
   { href: "/gamingzone", label: "Gaming Zones", icon: Gamepad2 },
+  { href: "/cafes", label: "Cafes", icon: Coffee },
   { href: "/tournaments", label: "Tournaments", icon: Trophy },
   { href: "/events", label: "Events", icon: Calendar },
-  { href: "/cafe", label: "Cafe", icon: Coffee },
 ];
 
 export function Navbar() {
@@ -95,6 +99,11 @@ export function Navbar() {
 
         {/* Desktop Actions */}
         <div className="hidden lg:flex lg:items-center lg:gap-4">
+          <Link href="/search" aria-label="Search Tracklyn">
+            <Button variant="ghost" size="icon">
+              <Search className="h-5 w-5" />
+            </Button>
+          </Link>
           {loading ? (
             <div className="h-10 w-24 animate-pulse rounded-lg bg-secondary" />
           ) : user ? (
@@ -152,6 +161,18 @@ export function Navbar() {
                     <Link href="/settings" className="flex items-center gap-2">
                       <Settings className="h-4 w-4" />
                       Settings
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/favorites" className="flex items-center gap-2">
+                      <Compass className="h-4 w-4" />
+                      Saved Venues
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/admin" className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4" />
+                      Admin Console
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
