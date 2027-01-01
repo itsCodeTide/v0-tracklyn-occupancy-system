@@ -2,7 +2,10 @@
 
 import { supabase } from "./supabase";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").replace(/\/+$/, "");
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ||
+  (process.env.NODE_ENV === "production" ? "/backend" : "http://localhost:4000")
+).replace(/\/+$/, "");
 
 export class ApiClientError extends Error {
   constructor(

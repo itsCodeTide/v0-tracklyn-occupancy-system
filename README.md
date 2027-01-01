@@ -382,3 +382,30 @@ Portfolio
 https://labhjethe.vercel.app
 
 ---
+
+## Deploy frontend and API on Vercel
+
+The repository-level [`vercel.json`](vercel.json) builds the Next.js app and NestJS API, routes the API through a Vercel serverless function, and exposes it at `/backend/*`. Deploy both from one Vercel project with the project root set to the repository root. The API client uses `/backend` automatically in production.
+
+In **Project Settings → Environment Variables**, add these values for Production (and Preview if needed). Vercel cannot create provider credentials, so get these values from Supabase and Razorpay:
+
+```env
+NEXT_PUBLIC_API_URL=/backend
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+SUPABASE_SECRET_KEY=<server-only-supabase-secret-key>
+CORS_ORIGINS=https://<your-project>.vercel.app,https://<your-custom-domain>
+NEXT_PUBLIC_SITE_URL=https://<your-project>.vercel.app
+NEXT_PUBLIC_RAZORPAY_KEY_ID=<razorpay-key-id>
+RAZORPAY_KEY_ID=<razorpay-key-id>
+RAZORPAY_KEY_SECRET=<razorpay-secret>
+RAZORPAY_WEBHOOK_SECRET=<razorpay-webhook-secret>
+```
+
+Set `CORS_ORIGINS` to the exact frontend origin(s), comma separated. Preview deployments' `VERCEL_URL` is allowed automatically. Keep secret values server-only; never add a `NEXT_PUBLIC_` prefix to them. Import the repo in Vercel, keep the default Next.js framework, enter the environment variables, and deploy. Add the deployment and custom domain URLs to Supabase Auth's allowed redirect URLs. The API health endpoint is `/backend/health`; Swagger is `/backend/api/docs`.
+
+Vercel functions are request based, so the Nest API does not keep a permanent process or WebSocket connection alive. Use Supabase Realtime for live subscriptions.
+
+---
