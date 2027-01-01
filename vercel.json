@@ -10,7 +10,7 @@
     }
   ],
   "functions": {
-    "api/backend/[...path].ts": {
+    "api/backend/[...path].js": {
       "maxDuration": 60
     }
   }
