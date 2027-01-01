@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: tracklyn-api
+    runtime: node
+    rootDir: .
+    buildCommand: npm install && npm run build:shared && npm run build --workspace=apps/api
+    startCommand: npm run start:api
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGINS
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: IOT_SENSOR_API_KEY
+        sync: false

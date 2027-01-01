@@ -383,29 +383,45 @@ https://labhjethe.vercel.app
 
 ---
 
-## Deploy frontend and API on Vercel
+## Deploy frontend on Vercel and API on Render
 
-The repository-level [`vercel.json`](vercel.json) builds the Next.js app and NestJS API, routes the API through a Vercel serverless function, and exposes it at `/backend/*`. Deploy both from one Vercel project with the project root set to the repository root. The API client uses `/backend` automatically in production.
+The root [`vercel.json`](vercel.json) builds the Next.js frontend only. The [`render.yaml`](render.yaml) blueprint builds and runs the NestJS API as a Render web service. Both projects use the repository root because they share the workspace and `packages/shared`.
 
-In **Project Settings → Environment Variables**, add these values for Production (and Preview if needed). Vercel cannot create provider credentials, so get these values from Supabase and Razorpay:
+1. Push the repository to GitHub.
+2. In Render, choose **New → Blueprint**, select this repository, and apply `render.yaml`. Set `CORS_ORIGINS` to `https://tracklyn-3.vercel.app` (plus any custom domain, comma separated). Enter the Supabase and Razorpay values requested by the blueprint. Wait for the service URL, such as `https://tracklyn-api.onrender.com`.
+3. In Vercel, import the same repository. Keep **Root Directory** at the repository root and **Framework Preset** as Next.js. Add the frontend variables below for Production, then deploy. Set `NEXT_PUBLIC_API_URL` to the Render URL from step 2, without a trailing slash.
+4. Add the Vercel site URL to Supabase Auth's allowed redirect URLs, including `https://tracklyn-3.vercel.app/auth/callback`.
+5. Verify `https://tracklyn-api.onrender.com/health` returns JSON with status `ok`, then open the Vercel site and test sign-in and the dashboard.
+
+### Render API environment variables
+
+`render.yaml` prompts for these values when creating the service:
 
 ```env
-NEXT_PUBLIC_API_URL=/backend
-NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+CORS_ORIGINS=https://tracklyn-3.vercel.app
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
 SUPABASE_SECRET_KEY=<server-only-supabase-secret-key>
-CORS_ORIGINS=https://<your-project>.vercel.app,https://<your-custom-domain>
-NEXT_PUBLIC_SITE_URL=https://<your-project>.vercel.app
-NEXT_PUBLIC_RAZORPAY_KEY_ID=<razorpay-key-id>
 RAZORPAY_KEY_ID=<razorpay-key-id>
 RAZORPAY_KEY_SECRET=<razorpay-secret>
 RAZORPAY_WEBHOOK_SECRET=<razorpay-webhook-secret>
+IOT_SENSOR_API_KEY=<sensor-secret>
 ```
 
-Set `CORS_ORIGINS` to the exact frontend origin(s), comma separated. Preview deployments' `VERCEL_URL` is allowed automatically. Keep secret values server-only; never add a `NEXT_PUBLIC_` prefix to them. Import the repo in Vercel, keep the default Next.js framework, enter the environment variables, and deploy. Add the deployment and custom domain URLs to Supabase Auth's allowed redirect URLs. The API health endpoint is `/backend/health`; Swagger is `/backend/api/docs`.
+Render supplies `PORT`; leave it unset. The health check path is `/health`. Swagger is available at `/api/docs` on the Render URL.
 
-Vercel functions are request based, so the Nest API does not keep a permanent process or WebSocket connection alive. Use Supabase Realtime for live subscriptions.
+### Vercel frontend environment variables
+
+```env
+NEXT_PUBLIC_API_URL=https://tracklyn-api.onrender.com
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SECRET_KEY=<server-only-supabase-secret-key>
+NEXT_PUBLIC_RAZORPAY_KEY_ID=<razorpay-key-id>
+RAZORPAY_KEY_SECRET=<razorpay-secret>
+```
+
+The secret Supabase key and Razorpay secret stay server-only, without a `NEXT_PUBLIC_` prefix. `SUPABASE_SECRET_KEY` and `RAZORPAY_KEY_SECRET` are needed on Vercel because existing Next.js admin and payment route handlers also use them. If you change a Vercel environment variable, redeploy so Next.js rebuilds with the new public API URL.
 
 ---
